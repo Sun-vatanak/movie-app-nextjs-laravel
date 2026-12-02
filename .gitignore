@@ -1,0 +1,7 @@
+node_modules/
+.next/
+vendor/
+.env
+.env.local
+*.log
+database.sqlite

@@ -1,0 +1,37 @@
+<?php
+
+use App\Http\Controllers\Admin\AdminController;
+use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\MovieController;
+use App\Http\Controllers\Api\PlanController;
+use App\Http\Controllers\Api\SubscriptionController;
+use Illuminate\Support\Facades\Route;
+
+// Public
+Route::get('/movies', [MovieController::class, 'index']);
+Route::get('/movies/{movie}', [MovieController::class, 'show']);
+Route::get('/plans', [PlanController::class, 'index']);
+Route::post('/register/send-code', [AuthController::class, 'sendRegisterCode']);
+Route::post('/register', [AuthController::class, 'register']);
+Route::post('/login', [AuthController::class, 'login']);
+
+// Logged-in users
+Route::middleware('auth:sanctum')->group(function () {
+    Route::get('/me', [AuthController::class, 'me']);
+    Route::put('/me', [AuthController::class, 'updateProfile']);
+    Route::post('/me/password', [AuthController::class, 'changePassword']);
+    Route::post('/logout', [AuthController::class, 'logout']);
+    Route::post('/subscribe', [SubscriptionController::class, 'store']);
+    Route::post('/subscription/cancel', [SubscriptionController::class, 'cancel']);
+
+    // Admins only
+    Route::middleware('admin')->prefix('admin')->group(function () {
+        Route::get('/stats', [AdminController::class, 'stats']);
+        Route::get('/users', [AdminController::class, 'users']);
+        Route::post('/movies', [AdminController::class, 'storeMovie']);
+        // POST with _method=PUT is used for edits because browsers cannot
+        // send files with a real PUT request; plain PUT also works.
+        Route::match(['put', 'post'], '/movies/{movie}', [AdminController::class, 'updateMovie']);
+        Route::delete('/movies/{movie}', [AdminController::class, 'destroyMovie']);
+    });
+});
