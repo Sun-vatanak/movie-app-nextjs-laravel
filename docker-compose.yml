@@ -1,0 +1,47 @@
+# Movieflix - full stack in Docker with SQLite for data storage.
+#
+#   docker compose up --build
+#
+# Frontend:  http://localhost:3000
+# API:       http://localhost:8000/api/movies
+#
+# Data storage (all in Docker named volumes, kept when containers stop):
+#   sqlite_data   -> the SQLite database file (/data/database.sqlite)
+#                    plus the app .env (with its key) and a seed flag
+#   uploads_data  -> posters and videos uploaded by the admin
+#
+# Stop:            docker compose down        (data is KEPT)
+# Delete all data: docker compose down -v     (volumes removed - careful!)
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      APP_ENV: local
+      APP_DEBUG: "true"
+      DB_CONNECTION: sqlite
+      DB_DATABASE: /data/database.sqlite
+      MAIL_MAILER: log
+      PAYMENT_PROVIDER: mock
+    volumes:
+      - sqlite_data:/data
+      - uploads_data:/var/www/html/storage/app/public
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8000/api
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+
+volumes:
+  sqlite_data:
+  uploads_data:

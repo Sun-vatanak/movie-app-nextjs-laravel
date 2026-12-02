@@ -12,6 +12,25 @@ A clean, Netflix-style movie browsing app.
 The frontend talks to the Laravel API. If the API is not running, the
 frontend falls back to built-in sample data so the UI always works.
 
+## Run with Docker (SQLite storage)
+
+The easiest way to run everything — frontend, backend, and database:
+
+```bash
+docker compose up --build
+```
+
+- App: http://localhost:3000 · API: http://localhost:8000/api/movies
+- The database is **SQLite**. Its file lives in the Docker named volume
+  `sqlite_data` (mounted at `/data` in the backend container), together
+  with the app's `.env`/key. Uploaded posters and videos live in the
+  `uploads_data` volume. Data is **kept** across `docker compose down`
+  and rebuilds.
+- First start runs the migrations and seeds the demo movies, plans and
+  demo accounts automatically.
+- ⚠️ `docker compose down -v` deletes the volumes — that erases the
+  database and all uploads. Use plain `docker compose down` normally.
+
 ## Users, admin, subscription plans & payments
 
 - **Users** register with an **email verification code**: enter name,
