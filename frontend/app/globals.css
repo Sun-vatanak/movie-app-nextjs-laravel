@@ -163,7 +163,7 @@ a { color: var(--accent-dark); }
 
 /* Categories */
 .categories { padding: 18px; }
-.cat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.cat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .cat-tile {
   position: relative; border: 0; padding: 0; border-radius: 12px; overflow: hidden;
   cursor: pointer; aspect-ratio: 16 / 8.5; background: var(--surface-soft);
@@ -583,4 +583,24 @@ html, body { overflow-x: clip; }
     font-size: 10px; padding: 0 5px; line-height: 16px;
   }
   .watch-page { padding-bottom: 110px; }
+}
+
+/* ---------- Fit fix: nothing may stretch wider than the screen ----------
+   Grid/flex children default to min-width:auto, so a big poster image can
+   force a whole column wider than the phone screen (worst in iOS Safari /
+   WKWebView, which powers the installed PWA). minmax(0, 1fr) tracks and
+   min-width: 0 children let everything shrink to fit. */
+img, video { max-width: 100%; }
+.shell > *, .main-col > *, .hero-row > *, .cat-grid > *,
+.continue-row > *, .grid > *, .watch-grid > * { min-width: 0; }
+.cat-tile img { position: absolute; inset: 0; }
+
+@media (max-width: 900px) {
+  .profile-text { min-width: 0; }
+  .profile-text strong, .profile-text small {
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+}
+@media (max-width: 520px) {
+  .grid, .continue-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
