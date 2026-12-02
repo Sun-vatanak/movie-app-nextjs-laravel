@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import type { Movie } from "@/lib/movies";
 import { getSavedUser, type AuthUser } from "@/lib/auth";
 import {
@@ -37,6 +38,7 @@ function fmtTime(totalMinutes: number): string {
 }
 
 export default function MovieBrowser({ movies }: { movies: Movie[] }) {
+  const router = useRouter();
   const [query, setQuery] = useState("");
   const [genre, setGenre] = useState("All");
   const [view, setView] = useState<View>("home");
@@ -215,7 +217,7 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
                     <h1>{featured.title}</h1>
                     <p>{featured.description}</p>
                     <div className="hero-actions">
-                      <button className="play-btn" onClick={() => setSelected(featured)}><PlayIcon size={16} /> Play Now</button>
+                      <button className="play-btn" onClick={() => router.push(`/watch/${featured.id}`)}><PlayIcon size={16} /> Play Now</button>
                       <button className="ghost-btn" onClick={() => toggleDownload(featured.id)}>
                         {downloaded.includes(featured.id)
                           ? <><TickIcon size={16} className="inline-icon" /> Downloaded</>
@@ -269,7 +271,7 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
                   const elapsed = (movie.runtime * pct) / 100;
                   return (
                     <article key={movie.id} className="continue-card">
-                      <button className="continue-poster" onClick={() => setSelected(movie)} aria-label={`Continue ${movie.title}`}>
+                      <button className="continue-poster" onClick={() => router.push(`/watch/${movie.id}`)} aria-label={`Continue ${movie.title}`}>
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={movie.poster_url} alt={`${movie.title} poster`} loading="lazy" />
                         <span className="continue-play"><PlayIcon size={12} /></span>
@@ -353,6 +355,9 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
             <img src={selected.poster_url} alt="" className="dialog-poster" />
             <div>
               <h2>{selected.title}</h2>
+              <p>
+                <a className="play-btn" href={`/watch/${selected.id}`}><PlayIcon size={16} /> Watch now</a>
+              </p>
               <p className="meta">
                 <StarIcon size={13} className="inline-icon" /> {selected.rating.toFixed(1)} · {selected.year} · {selected.runtime} min · {selected.genre}
               </p>
