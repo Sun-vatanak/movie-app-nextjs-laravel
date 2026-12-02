@@ -175,7 +175,12 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
           <span className="bell" aria-hidden="true"><BellIcon size={21} /></span>
           {user ? (
             <a className="profile-chip" href="/account">
-              <span className="avatar">{user.name.charAt(0).toUpperCase()}</span>
+              {user.avatar_url ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img className="avatar avatar-img" src={user.avatar_url} alt="" />
+              ) : (
+                <span className="avatar">{user.name.charAt(0).toUpperCase()}</span>
+              )}
               <span className="profile-text">
                 <strong>{user.name}</strong>
                 <small>{user.email}</small>

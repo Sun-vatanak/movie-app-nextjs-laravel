@@ -3,6 +3,7 @@ export interface AuthUser {
   name: string;
   email: string;
   role: "user" | "admin";
+  avatar_url?: string | null;
   active_subscription?: {
     status: string;
     ends_at: string | null;
@@ -100,6 +101,23 @@ export async function updateProfile(name: string, email: string): Promise<AuthUs
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.message || "Updating your profile failed.");
+  const user = data as AuthUser;
+  localStorage.setItem("user", JSON.stringify(user));
+  return user;
+}
+
+/** Upload a new profile photo; returns the refreshed user (with avatar_url). */
+export async function uploadAvatar(file: File): Promise<AuthUser> {
+  const token = getToken();
+  const fd = new FormData();
+  fd.append("avatar", file);
+  const res = await fetch(`${API_URL}/me/avatar`, {
+    method: "POST",
+    headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+    body: fd,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "Photo upload failed.");
   const user = data as AuthUser;
   localStorage.setItem("user", JSON.stringify(user));
   return user;

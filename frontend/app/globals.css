@@ -302,3 +302,32 @@ a { color: var(--accent-dark); }
 .admin-table th, .admin-table td { text-align: left; padding: 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 .admin-table th { color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; }
 .thumb { width: 46px; height: 68px; object-fit: cover; border-radius: 6px; }
+
+/* Dashboard pages (account + admin) */
+.profile-head { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+.avatar-lg {
+  width: 104px; height: 104px; border-radius: 50%; object-fit: cover; flex: none;
+  border: 1px solid var(--border); box-shadow: var(--shadow); background: var(--surface-soft);
+}
+.avatar-initial {
+  display: grid; place-items: center; background: var(--accent); color: #fff;
+  font-size: 40px; font-weight: 800; border: 0;
+}
+.avatar-img { object-fit: cover; }
+.profile-info { flex: 1; min-width: 240px; }
+.profile-info h1 { margin: 2px 0 4px; font-size: 26px; }
+.role-badge {
+  background: var(--accent-soft); color: var(--accent-dark);
+  padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700;
+}
+.plan-line { font-size: 14px; }
+.dash-grid {
+  display: grid; gap: 20px; align-items: start;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+}
+.form-in-box { margin-top: 6px; }
+.box .table-wrap {
+  background: transparent; border: 0; box-shadow: none; padding: 0; border-radius: 0;
+}
+.side-user { display: flex; align-items: center; gap: 10px; padding: 8px 10px; }
+.side-avatar { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; flex: none; }

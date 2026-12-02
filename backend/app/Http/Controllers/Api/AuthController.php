@@ -143,6 +143,36 @@ class AuthController extends Controller
         return response()->json($user->load('activeSubscription.plan'));
     }
 
+    /** POST /api/me/avatar (auth) - upload a profile photo (image, max 5 MB).
+     *  The file is stored under public/avatars so it is web-accessible
+     *  without needing `php artisan storage:link`. */
+    public function uploadAvatar(Request $request): JsonResponse
+    {
+        $request->validate([
+            'avatar' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+        ]);
+
+        $user = $request->user();
+        $dir = public_path('avatars');
+        if (! is_dir($dir)) {
+            mkdir($dir, 0755, true);
+        }
+
+        if ($user->avatar) {
+            $old = public_path($user->avatar);
+            if (is_file($old)) {
+                @unlink($old);
+            }
+        }
+
+        $file = $request->file('avatar');
+        $name = 'user-' . $user->id . '-' . time() . '.' . $file->getClientOriginalExtension();
+        $file->move($dir, $name);
+        $user->update(['avatar' => 'avatars/' . $name]);
+
+        return response()->json($user->load('activeSubscription.plan'));
+    }
+
     /** POST /api/me/password (auth) { current_password, password, password_confirmation } */
     public function changePassword(Request $request): JsonResponse
     {

@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { fetchAdminStats, getSavedUser } from "@/lib/auth";
+import { fetchAdminStats, getSavedUser, type AuthUser } from "@/lib/auth";
+import DashShell from "@/components/DashShell";
+import { StarIcon } from "@/components/icons";
 import {
   deleteAdminMovie,
   fetchAdminMovies,
@@ -30,6 +32,7 @@ const emptyForm = {
 
 export default function AdminDashboard() {
   const [isAdmin, setIsAdmin] = useState(false);
+  const [adminUser, setAdminUser] = useState<AuthUser | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [movies, setMovies] = useState<AdminMovie[]>([]);
   const [form, setForm] = useState(emptyForm);
@@ -55,6 +58,7 @@ export default function AdminDashboard() {
       return;
     }
     setIsAdmin(true);
+    setAdminUser(user);
     loadAll().catch((e) => setError(e.message));
   }, []);
 
@@ -139,8 +143,11 @@ export default function AdminDashboard() {
   }
 
   return (
-    <main className="page">
-      <h1>Admin Dashboard</h1>
+    <DashShell active="admin" user={adminUser}>
+      <section className="box section">
+        <div className="box-head"><h2>Admin Dashboard</h2></div>
+        <p className="meta">Manage movies, uploads and see how Movieflix is doing.</p>
+      </section>
 
       {stats && (
         <section className="stats">
@@ -151,8 +158,9 @@ export default function AdminDashboard() {
         </section>
       )}
 
-      <h2>{editingId ? "Edit movie" : "Upload a movie"}</h2>
-      <form className="form movie-form" onSubmit={onSubmit}>
+      <section className="box section">
+      <div className="box-head"><h2>{editingId ? "Edit movie" : "Upload a movie"}</h2></div>
+      <form className="form movie-form form-in-box" onSubmit={onSubmit}>
         <label>Title<input value={form.title} onChange={(e) => set("title", e.target.value)} required /></label>
         <label>Director<input value={form.director} onChange={(e) => set("director", e.target.value)} required /></label>
         <label>Genre<input value={form.genre} onChange={(e) => set("genre", e.target.value)} required placeholder="Action, Drama…" /></label>
@@ -186,11 +194,13 @@ export default function AdminDashboard() {
           {editingId && <button type="button" className="close-btn" onClick={resetForm}>Cancel edit</button>}
         </div>
       </form>
+      </section>
 
       {notice && <p className="success" role="status">{notice}</p>}
       {error && <p className="error" role="alert">{error}</p>}
 
-      <h2>All movies ({movies.length})</h2>
+      <section className="box section">
+      <div className="box-head"><h2>All movies ({movies.length})</h2></div>
       <div className="table-wrap">
         <table className="admin-table">
           <thead>
@@ -206,7 +216,7 @@ export default function AdminDashboard() {
                 <td>{m.title}<br /><span className="meta">{m.director}</span></td>
                 <td>{m.genre}</td>
                 <td>{m.year}</td>
-                <td>★ {Number(m.rating).toFixed(1)}</td>
+                <td><StarIcon size={13} className="inline-icon" /> {Number(m.rating).toFixed(1)}</td>
                 <td>
                   <div className="row">
                     <button className="list-btn" onClick={() => startEdit(m)}>Edit</button>
@@ -218,6 +228,7 @@ export default function AdminDashboard() {
           </tbody>
         </table>
       </div>
-    </main>
+      </section>
+    </DashShell>
   );
 }
