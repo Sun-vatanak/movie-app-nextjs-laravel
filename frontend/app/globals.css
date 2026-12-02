@@ -592,7 +592,7 @@ html, body { overflow-x: clip; }
    min-width: 0 children let everything shrink to fit. */
 img, video { max-width: 100%; }
 .shell > *, .main-col > *, .hero-row > *, .cat-grid > *,
-.continue-row > *, .grid > *, .watch-grid > * { min-width: 0; }
+.continue-row > *, .grid > *, .watch-layout > * { min-width: 0; }
 .cat-tile img { position: absolute; inset: 0; }
 
 @media (max-width: 900px) {
@@ -676,3 +676,14 @@ html[data-theme="dark"] .close-btn:hover { color: #4ade80; }
 html[data-theme="dark"] .theme-toggle:hover { color: #4ade80; }
 .auth-wrap { position: relative; }
 .auth-theme { position: absolute; top: 16px; right: 16px; z-index: 5; }
+
+/* ---------- Watch page fit fix ----------
+   The watch layout column could stretch wider than the phone screen, so
+   the Up next play buttons and box edges fell off the right side. */
+.watch-main, .watch-side, .player-box, .player-frame,
+.upnext-list, .upnext-item { min-width: 0; }
+.list-btn { text-decoration: none; }
+@media (max-width: 900px) {
+  .watch-layout { grid-template-columns: minmax(0, 1fr); }
+  .watch-page .row .list-btn { margin: 0; }
+}
