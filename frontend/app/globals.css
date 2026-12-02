@@ -604,3 +604,12 @@ img, video { max-width: 100%; }
 @media (max-width: 520px) {
   .grid, .continue-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ---------- Scroll fill: floating bars carry the page background ----------
+   When content scrolls under the sticky greeting header (and around the
+   bottom tab bar), a halo of the page background color moves with the bar,
+   so posters never peek through the gaps around the white box. */
+@media (max-width: 900px) {
+  .topbar { box-shadow: 0 0 0 14px var(--bg), 0 10px 24px rgba(0, 0, 0, 0.10); }
+  .tabbar { box-shadow: 0 0 0 12px var(--bg), 0 12px 32px rgba(0, 0, 0, 0.14); }
+}
