@@ -1,6 +1,6 @@
 # Laravel API backend.
 # The repo's backend/ folder holds this app's own code (not a full Laravel
-# skeleton), so the image first creates a fresh Laravel 11 project, then
+# skeleton), so the image first creates a fresh Laravel project (v12), then
 # overlays the backend/ code on top of it.
 FROM php:8.2-cli
 

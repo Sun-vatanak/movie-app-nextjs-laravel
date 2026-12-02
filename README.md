@@ -3,7 +3,7 @@
 A clean, Netflix-style movie browsing app.
 
 - **Frontend:** Next.js 14 (App Router, TypeScript) in `frontend/`
-- **Backend:** PHP Laravel 11 API in `backend/` — movies stored in a database,
+- **Backend:** PHP Laravel API in `backend/` — movies stored in a database,
   served as JSON at `/api/movies`
 - **UI/UX:** dark theme, responsive grid, live search, genre filter chips,
   movie detail dialog, and a My List button. Big tap targets, clear empty
