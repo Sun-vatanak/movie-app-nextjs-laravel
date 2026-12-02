@@ -4,6 +4,7 @@ use App\Http\Middleware\AdminMiddleware;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Request;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -20,5 +21,11 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->api(prepend: []);
     })
     ->withExceptions(function (Exceptions $exceptions) {
-        //
+        // The API is consumed by the separate Next.js frontend: always
+        // answer API errors as JSON. Without this, a failed login throws
+        // a ValidationException that Laravel turns into a 302 redirect to
+        // the referer, which the browser then reports as a CORS error.
+        $exceptions->shouldRenderJsonWhen(
+            fn (Request $request) => $request->is('api/*')
+        );
     })->create();

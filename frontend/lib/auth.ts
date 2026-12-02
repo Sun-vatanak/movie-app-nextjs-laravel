@@ -36,6 +36,7 @@ async function post(path: string, body: unknown, token?: string) {
   const res = await fetch(`${API_URL}${path}`, {
     method: "POST",
     headers: {
+      Accept: "application/json",
       "Content-Type": "application/json",
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
@@ -77,7 +78,7 @@ export async function register(name: string, email: string, password: string, co
 export async function fetchMe(): Promise<AuthUser> {
   const token = getToken();
   const res = await fetch(`${API_URL}/me`, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
     cache: "no-store",
   });
   if (!res.ok) throw new Error("Could not load your account.");
@@ -91,6 +92,7 @@ export async function updateProfile(name: string, email: string): Promise<AuthUs
   const res = await fetch(`${API_URL}/me`, {
     method: "PUT",
     headers: {
+      Accept: "application/json",
       "Content-Type": "application/json",
       Authorization: `Bearer ${token}`,
     },
@@ -127,7 +129,7 @@ export async function fetchPlans() {
 export async function fetchAdminStats() {
   const token = getToken();
   const res = await fetch(`${API_URL}/admin/stats`, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
     cache: "no-store",
   });
   if (!res.ok) throw new Error("Admins only, or the backend is offline.");
