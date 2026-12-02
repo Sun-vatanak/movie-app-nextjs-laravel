@@ -610,6 +610,6 @@ img, video { max-width: 100%; }
    bottom tab bar), a halo of the page background color moves with the bar,
    so posters never peek through the gaps around the white box. */
 @media (max-width: 900px) {
-  .topbar { box-shadow: 0 0 0 14px var(--bg), 0 10px 24px rgba(0, 0, 0, 0.10); }
-  .tabbar { box-shadow: 0 0 0 12px var(--bg), 0 12px 32px rgba(0, 0, 0, 0.14); }
+  .topbar { box-shadow: 0 0 0 14px var(--surface), 0 10px 24px rgba(0, 0, 0, 0.10); }
+  .tabbar { box-shadow: 0 0 0 12px var(--surface), 0 12px 32px rgba(0, 0, 0, 0.14); }
 }
