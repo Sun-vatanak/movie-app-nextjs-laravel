@@ -616,9 +616,11 @@ img, video { max-width: 100%; }
 
 /* ---------- Video detail (watch page + dialog) on mobile ---------- */
 @media (max-width: 900px) {
-  /* Player goes full-bleed edge to edge, like a real video app */
-  .player-box { margin: -14px -12px 16px; padding: 0; border-radius: 0; box-shadow: none; }
-  .player-frame { border-radius: 0; }
+  /* Player sits in a padded white card, with room to breathe */
+  .watch-page { padding: 16px 14px 110px; }
+  .player-box { padding: 10px; margin-bottom: 16px; }
+  .player-frame { border-radius: 12px; }
+  .watch-main .section, .watch-side { padding: 18px 16px; }
   .watch-topbar { margin-bottom: 12px; }
   .watch-title { font-size: 21px; line-height: 1.25; }
   .watch-page .meta { font-size: 13.5px; line-height: 1.5; }
