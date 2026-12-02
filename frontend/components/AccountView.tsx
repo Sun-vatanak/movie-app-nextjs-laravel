@@ -108,7 +108,7 @@ export default function AccountView() {
   }
 
   return (
-    <DashShell active="account" user={user} onLogout={logout}>
+    <DashShell active="account" user={user}>
       {/* Profile header box with photo */}
       <section className="box section">
         <div className="profile-head">
@@ -145,6 +145,7 @@ export default function AccountView() {
               </button>
               <a className="list-btn" href="/pricing">Change plan</a>
               <a className="list-btn" href="/">Browse movies</a>
+              <button className="close-btn" onClick={logout}>Log out</button>
             </div>
             {photoMsg && <p className="success" role="status">{photoMsg}</p>}
             <p className="meta">Profile photo: jpg, png or webp, max 5 MB.</p>

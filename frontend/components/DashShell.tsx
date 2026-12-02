@@ -4,36 +4,39 @@ import type { ReactNode } from "react";
 import type { AuthUser } from "@/lib/auth";
 import {
   AdminIcon,
+  ContinueIcon,
+  DownloadIcon,
   ExploreIcon,
   FavouriteIcon,
   FilmIcon,
+  GenresIcon,
   HomeIcon,
   PricingIcon,
+  RecentIcon,
   SettingsIcon,
 } from "@/components/icons";
 
-/** Dashboard layout shared by the account and admin pages:
- *  white sidebar box + white content boxes on the #F2F2F2 background,
- *  matching the home page design. */
+/** Dashboard layout for the account and admin pages. The sidebar is the
+ *  SAME full sidebar as the home page (same items, icons and order);
+ *  the browse items link back to the home page, and Settings / Admin
+ *  show as active depending on the page. */
 export default function DashShell({
   active,
   user,
-  onLogout,
   children,
 }: {
   active: "account" | "admin";
   user: AuthUser | null;
-  onLogout?: () => void;
   children: ReactNode;
 }) {
-  const links = [
-    { href: "/", label: "Home", Icon: HomeIcon, isActive: false },
-    { href: "/", label: "Explore", Icon: ExploreIcon, isActive: false },
-    { href: "/pricing", label: "Pricing", Icon: PricingIcon, isActive: false },
-    { href: "/account", label: "My Account", Icon: SettingsIcon, isActive: active === "account" },
-    ...(user?.role === "admin"
-      ? [{ href: "/admin", label: "Admin", Icon: AdminIcon, isActive: active === "admin" }]
-      : []),
+  const nav = [
+    { label: "Home", Icon: HomeIcon },
+    { label: "Explore", Icon: ExploreIcon },
+    { label: "Favourites", Icon: FavouriteIcon },
+    { label: "Genres", Icon: GenresIcon },
+    { label: "Recently Added", Icon: RecentIcon },
+    { label: "Continue Watching", Icon: ContinueIcon },
+    { label: "Downloads", Icon: DownloadIcon },
   ];
 
   return (
@@ -44,39 +47,26 @@ export default function DashShell({
           <span className="brand-name">Movieflix</span>
         </div>
 
-        <nav className="side-nav" aria-label="Dashboard">
-          {links.map((l) => (
-            <a key={l.label} href={l.href} className={l.isActive ? "side-link side-link-active" : "side-link"}>
-              <span className="side-icon"><l.Icon size={19} /></span>
-              {l.label}
+        <nav className="side-nav" aria-label="Main">
+          {nav.map((item) => (
+            <a key={item.label} className="side-link" href="/">
+              <span className="side-icon"><item.Icon size={19} /></span>
+              {item.label}
             </a>
           ))}
-          <a href="/" className="side-link">
-            <span className="side-icon"><FavouriteIcon size={19} /></span>
-            Favourites
-          </a>
         </nav>
 
         <div className="side-bottom">
-          {user && (
-            <div className="side-user">
-              {user.avatar_url ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img className="side-avatar" src={user.avatar_url} alt="" />
-              ) : (
-                <span className="avatar">{user.name.charAt(0).toUpperCase()}</span>
-              )}
-              <span className="profile-text">
-                <strong>{user.name}</strong>
-                <small>{user.email}</small>
-              </span>
-            </div>
-          )}
-          {onLogout && (
-            <button className="side-link" onClick={onLogout}>
-              <span className="side-icon"><SettingsIcon size={19} /></span>
-              Log out
-            </button>
+          <a className="side-link" href="/pricing">
+            <span className="side-icon"><PricingIcon size={19} /></span>Pricing
+          </a>
+          <a className={active === "account" ? "side-link side-link-active" : "side-link"} href="/account">
+            <span className="side-icon"><SettingsIcon size={19} /></span>Settings
+          </a>
+          {user?.role === "admin" && (
+            <a className={active === "admin" ? "side-link side-link-active" : "side-link"} href="/admin">
+              <span className="side-icon"><AdminIcon size={19} /></span>Admin
+            </a>
           )}
         </div>
       </aside>
