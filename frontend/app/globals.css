@@ -687,3 +687,44 @@ html[data-theme="dark"] .theme-toggle:hover { color: #4ade80; }
   .watch-layout { grid-template-columns: minmax(0, 1fr); }
   .watch-page .row .list-btn { margin: 0; }
 }
+
+/* ---------- Movie detail page (/movie/[id]) ---------- */
+.play-btn { text-decoration: none; }
+.detail-page { max-width: 1020px; margin: 0 auto; padding: 20px 16px 48px; }
+.detail-banner {
+  position: relative; border-radius: 20px; overflow: hidden;
+  aspect-ratio: 16 / 8; background: #0b0f0c; box-shadow: var(--shadow);
+}
+.detail-banner img {
+  width: 100%; height: 100%; object-fit: cover;
+  object-position: center 22%; display: block;
+}
+.detail-shade {
+  position: absolute; inset: 0;
+  background: linear-gradient(transparent 42%, rgba(5, 12, 8, 0.82));
+}
+.circle-btn {
+  position: absolute; top: 14px; z-index: 2;
+  width: 40px; height: 40px; border-radius: 50%;
+  border: 0; cursor: pointer; display: grid; place-items: center;
+  background: var(--surface); color: var(--text);
+  box-shadow: var(--shadow); text-decoration: none;
+}
+.detail-back { left: 14px; }
+.detail-fav { right: 14px; }
+.circle-btn-active { background: var(--accent); color: #fff; }
+.detail-banner-text { position: absolute; left: 20px; right: 20px; bottom: 16px; color: #fff; }
+.detail-banner-text h1 { margin: 0 0 6px; font-size: 32px; line-height: 1.15; }
+.detail-meta { margin: 0; color: rgba(255, 255, 255, 0.88); font-size: 14.5px; }
+.detail-body { display: grid; gap: 16px; margin-top: 18px; }
+.detail-watch { justify-content: center; padding: 14px 20px; font-size: 16.5px; border-radius: 12px; }
+.detail-actions { display: flex; gap: 10px; }
+.detail-actions .list-btn { flex: 1; justify-content: center; margin: 0; padding: 11px 8px; }
+.detail-about h2, .detail-more h2 { margin: 0 0 10px; font-size: 19px; }
+
+@media (max-width: 900px) {
+  .detail-page { padding: 0 0 110px; }
+  .detail-banner { border-radius: 0; aspect-ratio: 4 / 3.4; box-shadow: none; }
+  .detail-body { padding: 0 14px; margin-top: 14px; }
+  .detail-banner-text h1 { font-size: 25px; }
+}

@@ -44,7 +44,6 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
   const [query, setQuery] = useState("");
   const [genre, setGenre] = useState("All");
   const [view, setView] = useState<View>("home");
-  const [selected, setSelected] = useState<Movie | null>(null);
   const [myList, setMyList] = useState<number[]>([]);
   const [downloaded, setDownloaded] = useState<number[]>([]);
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -329,7 +328,7 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
             <div className="grid">
               {visible.map((movie) => (
                 <article key={movie.id} className="card">
-                  <button className="poster" onClick={() => setSelected(movie)} aria-label={`View details for ${movie.title}`}>
+                  <button className="poster" onClick={() => router.push(`/movie/${movie.id}`)} aria-label={`View details for ${movie.title}`}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={movie.poster_url} alt={`${movie.title} poster`} loading="lazy" />
                   </button>
@@ -360,43 +359,6 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
         }}
       />
 
-      {/* ---------- Detail dialog ---------- */}
-      {selected && (
-        <div className="dialog-backdrop" onClick={() => setSelected(null)} role="presentation">
-          <div className="dialog" role="dialog" aria-modal="true" aria-label={selected.title} onClick={(e) => e.stopPropagation()}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={selected.poster_url} alt="" className="dialog-poster" />
-            <div>
-              <h2>{selected.title}</h2>
-              <p>
-                <a className="play-btn" href={`/watch/${selected.id}`}><PlayIcon size={16} /> Watch now</a>
-              </p>
-              <p className="meta">
-                <StarIcon size={13} className="inline-icon" /> {selected.rating.toFixed(1)} · {selected.year} · {selected.runtime} min · {selected.genre}
-              </p>
-              <p>{selected.description}</p>
-              <p className="meta">Director: {selected.director}</p>
-              {selected.video_url && (
-                <video className="dialog-video" controls preload="metadata" poster={selected.poster_url}>
-                  <source src={selected.video_url} />
-                  Your browser cannot play this video.
-                </video>
-              )}
-              <button className="list-btn" onClick={() => toggleList(selected.id)}>
-                {myList.includes(selected.id)
-                  ? <><TickIcon size={14} className="inline-icon" /> In My List</>
-                  : <><FavouriteIcon size={14} className="inline-icon" /> Add to My List</>}
-              </button>
-              <button className="list-btn" onClick={() => toggleDownload(selected.id)}>
-                {downloaded.includes(selected.id)
-                  ? <><TickIcon size={14} className="inline-icon" /> Downloaded</>
-                  : <><DownloadIcon size={14} className="inline-icon" /> Download</>}
-              </button>
-              <button className="close-btn" onClick={() => setSelected(null)}>Close</button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
