@@ -8,26 +8,30 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('users', function (Blueprint $table) {
-            $table->id();
-            $table->string('name');
-            $table->string('email')->unique();
-            $table->string('password');
-            $table->enum('role', ['user', 'admin'])->default('user');
-            $table->rememberToken();
-            $table->timestamps();
-        });
+        // The Laravel skeleton already creates the users table
+        // (0001_01_01_000000_create_users_table), so here we only ADD the
+        // role column to it. Creating users again would fail with
+        // "table users already exists".
+        if (! Schema::hasColumn('users', 'role')) {
+            Schema::table('users', function (Blueprint $table) {
+                $table->enum('role', ['user', 'admin'])->default('user');
+            });
+        }
 
-        Schema::create('personal_access_tokens', function (Blueprint $table) {
-            $table->id();
-            $table->morphs('tokenable');
-            $table->string('name');
-            $table->string('token', 64)->unique();
-            $table->text('abilities')->nullable();
-            $table->timestamp('last_used_at')->nullable();
-            $table->timestamp('expires_at')->nullable();
-            $table->timestamps();
-        });
+        // Sanctum tokens table - only if install:api has not already
+        // published Sanctum's own copy of this migration.
+        if (! Schema::hasTable('personal_access_tokens')) {
+            Schema::create('personal_access_tokens', function (Blueprint $table) {
+                $table->id();
+                $table->morphs('tokenable');
+                $table->string('name');
+                $table->string('token', 64)->unique();
+                $table->text('abilities')->nullable();
+                $table->timestamp('last_used_at')->nullable();
+                $table->timestamp('expires_at')->nullable();
+                $table->timestamps();
+            });
+        }
 
         Schema::create('plans', function (Blueprint $table) {
             $table->id();
@@ -67,6 +71,11 @@ return new class extends Migration
         Schema::dropIfExists('subscriptions');
         Schema::dropIfExists('plans');
         Schema::dropIfExists('personal_access_tokens');
-        Schema::dropIfExists('users');
+        // users belongs to the skeleton migration - only remove our column.
+        if (Schema::hasColumn('users', 'role')) {
+            Schema::table('users', function (Blueprint $table) {
+                $table->dropColumn('role');
+            });
+        }
     }
 };
