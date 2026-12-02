@@ -480,9 +480,13 @@ a { color: var(--accent-dark); }
     margin: 0 0 0 auto; display: flex; gap: 4px;
     border-top: 0; padding-top: 0;
   }
-  .topbar { flex-wrap: wrap; }
-  .search-wrap { order: 3; flex: 1 1 100%; }
-  .hero { min-height: 300px; }
+  /* Topbar stays ONE compact row: search + bell + avatar (no name text) */
+  .topbar { flex-wrap: nowrap; gap: 10px; padding: 10px 12px; }
+  .search-wrap { flex: 1 1 auto; min-width: 0; padding: 0 12px; }
+  .search { font-size: 14px; padding: 10px 0; }
+  .profile-text { display: none; }
+  .avatar { width: 34px; height: 34px; }
+  .hero { min-height: 280px; }
   .hero-content { padding: 18px; }
   .hero-content h1 { font-size: 27px; }
   .section { padding: 14px; }
@@ -511,4 +515,26 @@ a { color: var(--accent-dark); }
   .avatar-lg { width: 84px; height: 84px; }
   .dialog-video { max-width: 100%; }
   .profile-text small { display: none; }
+}
+
+/* ---------- Mobile UX fixes (v2) ---------- */
+html, body { overflow-x: clip; }
+@media (max-width: 900px) {
+  /* Slimmer app header */
+  .sidebar { padding: 8px 10px; gap: 6px; }
+  .brand-name { font-size: 17px; }
+  .side-link { padding: 7px 10px; font-size: 13.5px; }
+  /* Hero: shorter, description clamped so buttons stay in view */
+  .hero-content p {
+    display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3;
+    -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .play-btn, .ghost-btn { padding: 10px 16px; font-size: 14.5px; }
+  .categories { padding: 14px; }
+  .cat-grid { gap: 8px; }
+}
+@media (max-width: 520px) {
+  .bell { display: none; }
+  .hero { min-height: 250px; }
+  .hero-tags .tag { font-size: 11.5px; padding: 4px 9px; }
 }
