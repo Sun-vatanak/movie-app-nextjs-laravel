@@ -538,3 +538,49 @@ html, body { overflow-x: clip; }
   .hero { min-height: 250px; }
   .hero-tags .tag { font-size: 11.5px; padding: 4px 9px; }
 }
+
+/* ---------- Mobile app layout + PWA ---------- */
+.greet-sub { display: none; }
+.tabbar { display: none; }
+
+@media (max-width: 900px) {
+  /* Sidebar is replaced by the greeting header + bottom tab bar */
+  .sidebar { display: none; }
+  .shell { padding-bottom: 96px; }
+
+  /* Greeting header, like the reference app: avatar + "Hi, name" + search */
+  .topbar {
+    position: sticky; top: 12px; z-index: 30;
+    flex-wrap: wrap; gap: 10px 12px; padding: 12px 14px;
+  }
+  .profile-chip { order: 1; }
+  .profile-text { display: grid; }
+  .profile-text strong { font-size: 15.5px; }
+  .profile-text strong::before { content: "Hi, "; }
+  .profile-text small { display: none; }
+  .profile-text .greet-sub { display: block; color: var(--muted); font-size: 12.5px; }
+  .bell { order: 2; margin-left: auto; display: grid; }
+  .search-wrap { order: 3; flex: 1 1 100%; }
+
+  /* Bottom tab bar */
+  .tabbar {
+    display: flex; gap: 4px; padding: 8px;
+    position: fixed; left: 12px; right: 12px;
+    bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 40;
+    background: #fff; border: 1px solid var(--border);
+    border-radius: 20px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
+  }
+  .tab-item {
+    flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px;
+    padding: 7px 0 5px; border: 0; border-radius: 14px; cursor: pointer;
+    background: none; color: var(--muted); font-size: 10.5px; font-family: inherit;
+    text-decoration: none; position: relative;
+  }
+  .tab-item-active { background: #dcf5e5; color: var(--accent-dark); font-weight: 700; }
+  .tab-badge {
+    position: absolute; top: 2px; right: calc(50% - 20px);
+    background: var(--accent); color: #fff; border-radius: 999px;
+    font-size: 10px; padding: 0 5px; line-height: 16px;
+  }
+  .watch-page { padding-bottom: 110px; }
+}

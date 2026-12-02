@@ -11,6 +11,7 @@ import {
   StarIcon,
   TickIcon,
 } from "@/components/icons";
+import { MobileTabBarLinks } from "@/components/MobileTabBar";
 
 /** Watch screen at /watch/[id]: big player, movie info, Up next list. */
 export default function WatchView({ movieId }: { movieId: number }) {
@@ -122,6 +123,8 @@ export default function WatchView({ movieId }: { movieId: number }) {
           </div>
         </aside>
       </div>
+
+      <MobileTabBarLinks />
     </main>
   );
 }

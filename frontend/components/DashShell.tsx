@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import type { AuthUser } from "@/lib/auth";
+import { MobileTabBarLinks } from "@/components/MobileTabBar";
 import {
   AdminIcon,
   ContinueIcon,
@@ -72,6 +73,8 @@ export default function DashShell({
       </aside>
 
       <main className="main-col">{children}</main>
+
+      <MobileTabBarLinks active={active === "account" ? "profile" : undefined} />
     </div>
   );
 }

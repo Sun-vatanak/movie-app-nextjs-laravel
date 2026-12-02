@@ -9,6 +9,7 @@ import {
   FavouriteIcon, FilmIcon, GenresIcon, HomeIcon, PlayIcon, PricingIcon,
   RecentIcon, SearchIcon, SettingsIcon, StarIcon, TickIcon,
 } from "@/components/icons";
+import { MobileTabBar, type TabKey } from "@/components/MobileTabBar";
 
 type View = "home" | "explore" | "favourites" | "recent" | "downloads";
 
@@ -186,6 +187,7 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
               <span className="profile-text">
                 <strong>{user.name}</strong>
                 <small>{user.email}</small>
+                <small className="greet-sub">Explore your favorite movies</small>
               </span>
             </a>
           ) : (
@@ -346,6 +348,15 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
           )}
         </section>
       </main>
+
+      <MobileTabBar
+        active={(["home", "explore", "favourites", "downloads"].includes(view) ? view : "home") as TabKey}
+        favouritesCount={myList.length}
+        onSelect={(tab) => {
+          if (tab === "profile") router.push("/account");
+          else setView(tab as View);
+        }}
+      />
 
       {/* ---------- Detail dialog ---------- */}
       {selected && (
