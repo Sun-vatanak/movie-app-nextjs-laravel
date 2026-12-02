@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { FilmIcon } from "@/components/icons";
+import ThemeToggle from "@/components/ThemeToggle";
 
 // Free illustration from Iconscout (iconscout.com) — "Man having Movie Night
 // with the Family". Free assets need attribution, shown under the image.
@@ -26,6 +27,7 @@ export default function AuthShell({
 }) {
   return (
     <main className="auth-wrap">
+      <div className="auth-theme"><ThemeToggle /></div>
       <div className="auth-card">
         <section className="auth-left">
           <h2 className="auth-headline">{headline}</h2>

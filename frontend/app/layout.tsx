@@ -29,8 +29,15 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <body>
+        {/* Apply the saved theme before first paint (no flash of wrong theme). */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "try{var t=localStorage.getItem('movieflix-theme');if(t==='dark'){document.documentElement.dataset.theme='dark';}}catch(e){}",
+          }}
+        />
         {children}
         <PwaRegister />
       </body>

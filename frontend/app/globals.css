@@ -101,7 +101,7 @@ a { color: var(--accent-dark); }
   padding: 0 16px; border-radius: 999px;
   border: 1px solid var(--border); background: var(--surface-soft); color: var(--muted);
 }
-.search-wrap:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; background: #fff; }
+.search-wrap:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; background: var(--surface); }
 .search {
   flex: 1; min-width: 0; padding: 12px 0; border: 0; background: none;
   color: var(--text); font-size: 15px;
@@ -227,7 +227,7 @@ a { color: var(--accent-dark); }
 .list-btn, .close-btn {
   display: inline-flex; align-items: center; gap: 6px;
   padding: 8px 12px; border-radius: 8px; cursor: pointer; font-size: 14px;
-  border: 1px solid var(--border); background: #fff; color: var(--text); margin: 0 8px 8px 0;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text); margin: 0 8px 8px 0;
 }
 .list-btn:hover, .close-btn:hover { border-color: var(--accent); color: var(--accent-dark); }
 
@@ -261,7 +261,7 @@ a { color: var(--accent-dark); }
 .form label { display: grid; gap: 6px; font-size: 14px; color: var(--muted); }
 .form input, .form textarea {
   padding: 12px 14px; border-radius: 8px; font-size: 16px;
-  border: 1px solid var(--border); background: #fff; color: var(--text);
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
 }
 .form textarea { resize: vertical; }
 .form input:focus, .form textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -381,7 +381,7 @@ a { color: var(--accent-dark); }
 .auth-card {
   width: 100%; max-width: 1060px; display: grid;
   grid-template-columns: 1fr 1fr; gap: 14px;
-  background: #fff; border-radius: 30px; padding: 14px;
+  background: var(--surface); border-radius: 30px; padding: 14px;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.10);
 }
 .auth-left {
@@ -408,7 +408,7 @@ a { color: var(--accent-dark); }
   border: 1px solid transparent; background: #f4f6f5; color: var(--text);
 }
 .auth-input::placeholder { color: #9aa3a0; }
-.auth-input:focus { outline: 2px solid var(--accent); background: #fff; }
+.auth-input:focus { outline: 2px solid var(--accent); background: var(--surface); }
 .auth-pw { position: relative; }
 .auth-pw .auth-input { padding-right: 48px; }
 .auth-eye {
@@ -443,7 +443,7 @@ a { color: var(--accent-dark); }
 .social-btn {
   display: flex; align-items: center; justify-content: center; gap: 9px;
   padding: 13px; border-radius: 13px; cursor: pointer; font-size: 15px; font-weight: 600;
-  background: #fff; border: 1px solid var(--border); color: var(--text);
+  background: var(--surface); border: 1px solid var(--border); color: var(--text);
 }
 .social-btn:hover { background: var(--surface-soft); }
 .auth-switch { text-align: center; color: var(--muted); font-size: 14.5px; margin: 24px 0 0; }
@@ -567,7 +567,7 @@ html, body { overflow-x: clip; }
     display: flex; gap: 4px; padding: 8px;
     position: fixed; left: 12px; right: 12px;
     bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 40;
-    background: #fff; border: 1px solid var(--border);
+    background: var(--surface); border: 1px solid var(--border);
     border-radius: 20px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
   }
   .tab-item {
@@ -643,3 +643,34 @@ img, video { max-width: 100%; }
     width: 100%; justify-content: center;
   }
 }
+
+/* ---------- Dark mode ---------- */
+html[data-theme="dark"] {
+  --bg: #0c120e;
+  --surface: #151d17;
+  --surface-soft: #1d2820;
+  --text: #edf3ee;
+  --muted: #9db3a4;
+  --border: #2a362d;
+  --shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+  color-scheme: dark;
+}
+html[data-theme="dark"] .side-link-active,
+html[data-theme="dark"] .tab-item-active {
+  background: rgba(34, 197, 94, 0.22); color: #4ade80;
+}
+html[data-theme="dark"] .progress { background: #243128; }
+html[data-theme="dark"] .list-btn:hover,
+html[data-theme="dark"] .close-btn:hover { color: #4ade80; }
+
+/* Theme toggle button */
+.theme-toggle {
+  display: grid; place-items: center; flex: none; order: 2;
+  width: 38px; height: 38px; border-radius: 50%; cursor: pointer;
+  border: 1px solid var(--border); background: var(--surface-soft);
+  color: var(--muted);
+}
+.theme-toggle:hover { border-color: var(--accent); color: var(--accent-dark); }
+html[data-theme="dark"] .theme-toggle:hover { color: #4ade80; }
+.auth-wrap { position: relative; }
+.auth-theme { position: absolute; top: 16px; right: 16px; z-index: 5; }

@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import type { AuthUser } from "@/lib/auth";
 import { MobileTabBarLinks } from "@/components/MobileTabBar";
+import ThemeToggle from "@/components/ThemeToggle";
 import {
   AdminIcon,
   ContinueIcon,
@@ -69,6 +70,7 @@ export default function DashShell({
               <span className="side-icon"><AdminIcon size={19} /></span>Admin
             </a>
           )}
+          <ThemeToggle className="side-link" label />
         </div>
       </aside>
 

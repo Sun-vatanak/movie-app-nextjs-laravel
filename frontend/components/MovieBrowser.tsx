@@ -10,6 +10,7 @@ import {
   RecentIcon, SearchIcon, SettingsIcon, StarIcon, TickIcon,
 } from "@/components/icons";
 import { MobileTabBar, type TabKey } from "@/components/MobileTabBar";
+import ThemeToggle from "@/components/ThemeToggle";
 
 type View = "home" | "explore" | "favourites" | "recent" | "downloads";
 
@@ -176,6 +177,7 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
             />
           </label>
           <span className="bell" aria-hidden="true"><BellIcon size={21} /></span>
+          <ThemeToggle />
           {user ? (
             <a className="profile-chip" href="/account">
               {user.avatar_url ? (
