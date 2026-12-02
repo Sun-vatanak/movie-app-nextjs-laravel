@@ -613,3 +613,33 @@ img, video { max-width: 100%; }
   .topbar { box-shadow: 0 0 0 14px var(--surface), 0 10px 24px rgba(0, 0, 0, 0.10); }
   .tabbar { box-shadow: 0 0 0 12px var(--surface), 0 12px 32px rgba(0, 0, 0, 0.14); }
 }
+
+/* ---------- Video detail (watch page + dialog) on mobile ---------- */
+@media (max-width: 900px) {
+  /* Player goes full-bleed edge to edge, like a real video app */
+  .player-box { margin: -14px -12px 16px; padding: 0; border-radius: 0; box-shadow: none; }
+  .player-frame { border-radius: 0; }
+  .watch-topbar { margin-bottom: 12px; }
+  .watch-title { font-size: 21px; line-height: 1.25; }
+  .watch-page .meta { font-size: 13.5px; line-height: 1.5; }
+  .watch-desc { font-size: 14.5px; }
+  /* Big thumb-friendly action buttons, side by side */
+  .watch-page .row { display: flex; flex-wrap: nowrap; gap: 10px; }
+  .watch-page .row .list-btn {
+    flex: 1; justify-content: center; padding: 11px 8px; font-size: 14px;
+  }
+  /* No-video note: readable card instead of a squeezed pill */
+  .player-note { border-radius: 14px; text-align: left; width: calc(100% - 24px); }
+  .upnext-thumb { width: 104px; }
+  .upnext-item { padding: 6px; gap: 10px; }
+  .watch-side .box-head h2 { font-size: 17px; }
+}
+
+@media (max-width: 560px) {
+  /* Movie detail dialog becomes an app-style sheet */
+  .dialog { padding: 16px; gap: 14px; border-radius: 20px; }
+  .dialog-poster { width: 120px; align-self: center; }
+  .dialog .play-btn, .dialog .list-btn, .dialog .close-btn {
+    width: 100%; justify-content: center;
+  }
+}
