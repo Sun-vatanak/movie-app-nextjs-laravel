@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { fetchPlans, getToken, subscribe } from "@/lib/auth";
+import { fetchPlans, getSavedUser, getToken, subscribe, type AuthUser } from "@/lib/auth";
+import DashShell from "@/components/DashShell";
 
 interface Plan {
   id: number;
@@ -23,8 +24,10 @@ export default function PricingPlans() {
   const [plans, setPlans] = useState<Plan[]>(fallbackPlans);
   const [message, setMessage] = useState("");
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
 
   useEffect(() => {
+    setUser(getSavedUser());
     fetchPlans().then(setPlans).catch(() => setPlans(fallbackPlans));
   }, []);
 
@@ -46,9 +49,11 @@ export default function PricingPlans() {
   }
 
   return (
-    <main className="page">
-      <h1>Choose your plan</h1>
-      <p className="meta">Payments run in test mode — no real card is charged yet.</p>
+    <DashShell active="pricing" user={user}>
+      <section className="box section">
+        <h1 className="page-title">Choose your plan</h1>
+        <p className="meta">Payments run in test mode — no real card is charged yet.</p>
+      </section>
       <section className="plans">
         {plans.map((plan) => (
           <article key={plan.id} className={plan.name === "Premium" ? "plan plan-featured" : "plan"}>
@@ -66,6 +71,6 @@ export default function PricingPlans() {
         ))}
       </section>
       {message && <p className="success" role="status">{message}</p>}
-    </main>
+    </DashShell>
   );
 }

@@ -27,7 +27,7 @@ export default function DashShell({
   user,
   children,
 }: {
-  active: "account" | "admin";
+  active: "account" | "admin" | "pricing";
   user: AuthUser | null;
   children: ReactNode;
 }) {
@@ -59,7 +59,7 @@ export default function DashShell({
         </nav>
 
         <div className="side-bottom">
-          <a className="side-link" href="/pricing">
+          <a className={active === "pricing" ? "side-link side-link-active" : "side-link"} href="/pricing">
             <span className="side-icon"><PricingIcon size={19} /></span>Pricing
           </a>
           <a className={active === "account" ? "side-link side-link-active" : "side-link"} href="/account">
