@@ -847,3 +847,19 @@ html[data-theme="dark"] .view-all { color: var(--accent-bright); }
 .play-btn:active, .primary-btn:active, .auth-btn:active, .list-btn:active,
 .chip:active, .circle-btn:active, .social-btn:active, .ghost-btn:active,
 .tab-item:active { transform: scale(0.96); }
+
+/* ---------- Dark glass polish ----------
+   In dark mode the glass was picking up the bright posters behind it and
+   turning muddy gray-green. Deeper, darker glass with a whisper of green
+   sheen on top stays clean over any content. */
+@media (max-width: 900px) {
+  html[data-theme="dark"] .topbar,
+  html[data-theme="dark"] .tabbar {
+    background: linear-gradient(180deg, rgba(34, 197, 94, 0.10), rgba(10, 14, 11, 0.78) 45%);
+    -webkit-backdrop-filter: blur(24px) saturate(150%);
+    backdrop-filter: blur(24px) saturate(150%);
+    border-color: rgba(255, 255, 255, 0.12);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  }
+  html[data-theme="dark"] .greet-sub { color: #a9bfae; }
+}
