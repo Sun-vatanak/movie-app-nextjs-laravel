@@ -1,25 +1,23 @@
 /* Movieflix — light theme: soft green background, white boxes, green accent.
    Layout inspired by modern streaming dashboards (sidebar + hero + rows). */
 :root {
-  --bg: #cdeeda;
-  --bg-deep: #a9dfc0;
+  --bg: #f2f2f2;
   --surface: #ffffff;
-  --surface-soft: #f2faf5;
+  --surface-soft: #f7f7f7;
   --text: #14231a;
   --muted: #5d7267;
   --accent: #16a34a;
   --accent-bright: #22c55e;
   --accent-dark: #0e7a38;
-  --border: #d9ecdf;
+  --border: #e4e4e4;
   --radius: 16px;
-  --shadow: 0 8px 24px rgba(20, 83, 45, 0.10);
+  --shadow: 0 6px 18px rgba(0, 0, 0, 0.06);
 }
 
 * { box-sizing: border-box; }
 body {
   margin: 0;
-  background: linear-gradient(160deg, var(--bg) 0%, var(--bg-deep) 100%);
-  background-attachment: fixed;
+  background: var(--bg);
   color: var(--text);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   min-height: 100vh;
@@ -71,7 +69,7 @@ a { color: var(--accent-dark); }
 .brand { display: flex; align-items: center; gap: 10px; padding: 2px 8px 6px; }
 .brand-mark {
   width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center;
-  background: var(--accent); color: #fff; font-size: 15px;
+  background: var(--accent); color: #fff;
 }
 .brand-name { font-size: 21px; font-weight: 800; letter-spacing: 0.2px; }
 .side-nav { display: grid; gap: 4px; }
@@ -83,7 +81,7 @@ a { color: var(--accent-dark); }
 }
 .side-link:hover { background: var(--surface-soft); }
 .side-link-active { background: #dcf5e5; color: var(--accent-dark); font-weight: 600; }
-.side-icon { width: 20px; text-align: center; color: var(--accent); font-size: 15px; }
+.side-icon { width: 20px; display: grid; place-items: center; color: var(--accent); }
 .side-badge {
   margin-left: auto; background: var(--accent); color: #fff;
   border-radius: 999px; font-size: 12px; padding: 1px 8px;
@@ -98,13 +96,19 @@ a { color: var(--accent-dark); }
   display: flex; align-items: center; gap: 16px;
   padding: 12px 16px;
 }
+.search-wrap {
+  flex: 1; min-width: 180px; display: flex; align-items: center; gap: 9px;
+  padding: 0 16px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface-soft); color: var(--muted);
+}
+.search-wrap:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; background: #fff; }
 .search {
-  flex: 1; min-width: 180px; padding: 12px 16px; border-radius: 999px;
-  border: 1px solid var(--border); background: var(--surface-soft);
+  flex: 1; min-width: 0; padding: 12px 0; border: 0; background: none;
   color: var(--text); font-size: 15px;
 }
-.search:focus { outline: 2px solid var(--accent); outline-offset: 1px; background: #fff; }
-.bell { font-size: 18px; }
+.search:focus { outline: none; }
+.bell { display: grid; place-items: center; color: var(--muted); }
+.inline-icon { vertical-align: -2px; }
 .profile-chip {
   display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--text);
 }
@@ -144,11 +148,13 @@ a { color: var(--accent-dark); }
 .hero-content p { margin: 0 0 18px; color: rgba(255, 255, 255, 0.88); line-height: 1.5; }
 .hero-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .play-btn {
+  display: inline-flex; align-items: center; gap: 8px;
   padding: 12px 22px; border-radius: 999px; border: 0; cursor: pointer;
   background: var(--accent-bright); color: #06270f; font-size: 15px; font-weight: 700;
 }
 .play-btn:hover { background: #4ade80; }
 .ghost-btn {
+  display: inline-flex; align-items: center; gap: 8px;
   padding: 12px 20px; border-radius: 999px; cursor: pointer;
   background: rgba(255, 255, 255, 0.18); color: #fff; font-size: 15px; font-weight: 600;
   border: 1px solid rgba(255, 255, 255, 0.45);
@@ -219,6 +225,7 @@ a { color: var(--accent-dark); }
 .meta { color: var(--muted); font-size: 14px; margin: 0 0 10px; }
 
 .list-btn, .close-btn {
+  display: inline-flex; align-items: center; gap: 6px;
   padding: 8px 12px; border-radius: 8px; cursor: pointer; font-size: 14px;
   border: 1px solid var(--border); background: #fff; color: var(--text); margin: 0 8px 8px 0;
 }

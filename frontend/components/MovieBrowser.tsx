@@ -3,17 +3,22 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Movie } from "@/lib/movies";
 import { getSavedUser, type AuthUser } from "@/lib/auth";
+import {
+  AdminIcon, BellIcon, CancelIcon, ContinueIcon, DownloadIcon, ExploreIcon,
+  FavouriteIcon, FilmIcon, GenresIcon, HomeIcon, PlayIcon, PricingIcon,
+  RecentIcon, SearchIcon, SettingsIcon, StarIcon, TickIcon,
+} from "@/components/icons";
 
 type View = "home" | "explore" | "favourites" | "recent" | "downloads";
 
-const NAV: { id: View | "continue" | "genres"; label: string; icon: string }[] = [
-  { id: "home", label: "Home", icon: "⌂" },
-  { id: "explore", label: "Explore", icon: "◎" },
-  { id: "favourites", label: "Favourites", icon: "♥" },
-  { id: "genres", label: "Genres", icon: "▦" },
-  { id: "recent", label: "Recently Added", icon: "◷" },
-  { id: "continue", label: "Continue Watching", icon: "▶" },
-  { id: "downloads", label: "Downloads", icon: "⬇" },
+const NAV: { id: View | "continue" | "genres"; label: string; Icon: typeof HomeIcon }[] = [
+  { id: "home", label: "Home", Icon: HomeIcon },
+  { id: "explore", label: "Explore", Icon: ExploreIcon },
+  { id: "favourites", label: "Favourites", Icon: FavouriteIcon },
+  { id: "genres", label: "Genres", Icon: GenresIcon },
+  { id: "recent", label: "Recently Added", Icon: RecentIcon },
+  { id: "continue", label: "Continue Watching", Icon: ContinueIcon },
+  { id: "downloads", label: "Downloads", Icon: DownloadIcon },
 ];
 
 /** Deterministic fake "watch progress" so the UI looks alive in the demo. */
@@ -114,7 +119,7 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
       {/* ---------- Sidebar (white box) ---------- */}
       <aside className="sidebar box">
         <div className="brand">
-          <span className="brand-mark">▶</span>
+          <span className="brand-mark"><FilmIcon size={18} /></span>
           <span className="brand-name">Movieflix</span>
         </div>
 
@@ -133,7 +138,7 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
                   else setView(item.id as View);
                 }}
               >
-                <span className="side-icon">{item.icon}</span>
+                <span className="side-icon"><item.Icon size={19} /></span>
                 {item.label}
                 {item.id === "favourites" && myList.length > 0 && (
                   <span className="side-badge">{myList.length}</span>
@@ -144,10 +149,10 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
         </nav>
 
         <div className="side-bottom">
-          <a className="side-link" href="/pricing"><span className="side-icon">◆</span>Pricing</a>
-          <a className="side-link" href="/account"><span className="side-icon">⚙</span>Settings</a>
+          <a className="side-link" href="/pricing"><span className="side-icon"><PricingIcon size={19} /></span>Pricing</a>
+          <a className="side-link" href="/account"><span className="side-icon"><SettingsIcon size={19} /></span>Settings</a>
           {user?.role === "admin" && (
-            <a className="side-link" href="/admin"><span className="side-icon">▤</span>Admin</a>
+            <a className="side-link" href="/admin"><span className="side-icon"><AdminIcon size={19} /></span>Admin</a>
           )}
         </div>
       </aside>
@@ -156,15 +161,18 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
       <main className="main-col">
         {/* Top bar (white box) */}
         <header className="topbar box">
-          <input
-            className="search"
-            type="search"
-            placeholder="Search for films, directors, or genres…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            aria-label="Search movies"
-          />
-          <span className="bell" aria-hidden="true">🔔</span>
+          <label className="search-wrap">
+            <SearchIcon size={18} />
+            <input
+              className="search"
+              type="search"
+              placeholder="Search for films, directors, or genres…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              aria-label="Search movies"
+            />
+          </label>
+          <span className="bell" aria-hidden="true"><BellIcon size={21} /></span>
           {user ? (
             <a className="profile-chip" href="/account">
               <span className="avatar">{user.name.charAt(0).toUpperCase()}</span>
@@ -196,15 +204,17 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
                   <div className="hero-content">
                     <div className="hero-tags">
                       <span className="tag">{featured.genre}</span>
-                      <span className="tag tag-soft">★ {featured.rating.toFixed(1)}</span>
+                      <span className="tag tag-soft"><StarIcon size={12} className="inline-icon" /> {featured.rating.toFixed(1)}</span>
                       <span className="tag tag-soft">Trending Movie</span>
                     </div>
                     <h1>{featured.title}</h1>
                     <p>{featured.description}</p>
                     <div className="hero-actions">
-                      <button className="play-btn" onClick={() => setSelected(featured)}>▶ Play Now</button>
+                      <button className="play-btn" onClick={() => setSelected(featured)}><PlayIcon size={16} /> Play Now</button>
                       <button className="ghost-btn" onClick={() => toggleDownload(featured.id)}>
-                        {downloaded.includes(featured.id) ? "✓ Downloaded" : "⬇ Download"}
+                        {downloaded.includes(featured.id)
+                          ? <><TickIcon size={16} className="inline-icon" /> Downloaded</>
+                          : <><DownloadIcon size={16} className="inline-icon" /> Download</>}
                       </button>
                     </div>
                   </div>
@@ -257,7 +267,7 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
                       <button className="continue-poster" onClick={() => setSelected(movie)} aria-label={`Continue ${movie.title}`}>
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={movie.poster_url} alt={`${movie.title} poster`} loading="lazy" />
-                        <span className="continue-play">▶</span>
+                        <span className="continue-play"><PlayIcon size={12} /></span>
                       </button>
                       <h3>{movie.title}</h3>
                       <div className="progress">
@@ -280,7 +290,7 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
           <div className="box-head">
             <h2>{browseTitle}</h2>
             {genre !== "All" && (
-              <button className="view-all" onClick={() => setGenre("All")}>Clear genre ✕</button>
+              <button className="view-all" onClick={() => setGenre("All")}>Clear genre <CancelIcon size={12} className="inline-icon" /></button>
             )}
           </div>
 
@@ -299,7 +309,7 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
           {visible.length === 0 ? (
             <p className="empty">
               {view === "favourites"
-                ? "No favourites yet — tap ♥ My List on any movie."
+                ? "No favourites yet — tap “My List” on any movie."
                 : view === "downloads"
                   ? "No downloads yet — use the Download button on a movie."
                   : "No movies found. Try a different search."}
@@ -315,10 +325,12 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
                   <div className="card-body">
                     <h3>{movie.title}</h3>
                     <p className="meta">
-                      ★ {movie.rating.toFixed(1)} · {movie.year} · {movie.runtime} min
+                      <StarIcon size={13} className="inline-icon" /> {movie.rating.toFixed(1)} · {movie.year} · {movie.runtime} min
                     </p>
                     <button className="list-btn" onClick={() => toggleList(movie.id)}>
-                      {myList.includes(movie.id) ? "✓ In My List" : "♥ My List"}
+                      {myList.includes(movie.id)
+                        ? <><TickIcon size={14} className="inline-icon" /> In My List</>
+                        : <><FavouriteIcon size={14} className="inline-icon" /> My List</>}
                     </button>
                   </div>
                 </article>
@@ -337,7 +349,7 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
             <div>
               <h2>{selected.title}</h2>
               <p className="meta">
-                ★ {selected.rating.toFixed(1)} · {selected.year} · {selected.runtime} min · {selected.genre}
+                <StarIcon size={13} className="inline-icon" /> {selected.rating.toFixed(1)} · {selected.year} · {selected.runtime} min · {selected.genre}
               </p>
               <p>{selected.description}</p>
               <p className="meta">Director: {selected.director}</p>
@@ -348,10 +360,14 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
                 </video>
               )}
               <button className="list-btn" onClick={() => toggleList(selected.id)}>
-                {myList.includes(selected.id) ? "✓ In My List" : "♥ Add to My List"}
+                {myList.includes(selected.id)
+                  ? <><TickIcon size={14} className="inline-icon" /> In My List</>
+                  : <><FavouriteIcon size={14} className="inline-icon" /> Add to My List</>}
               </button>
               <button className="list-btn" onClick={() => toggleDownload(selected.id)}>
-                {downloaded.includes(selected.id) ? "✓ Downloaded" : "⬇ Download"}
+                {downloaded.includes(selected.id)
+                  ? <><TickIcon size={14} className="inline-icon" /> Downloaded</>
+                  : <><DownloadIcon size={14} className="inline-icon" /> Download</>}
               </button>
               <button className="close-btn" onClick={() => setSelected(null)}>Close</button>
             </div>
