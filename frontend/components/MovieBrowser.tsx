@@ -9,6 +9,7 @@ import {
   ExploreIcon, FavouriteIcon, FilmIcon, GenresIcon, HomeIcon, PlayIcon,
   PricingIcon, RecentIcon, SearchIcon, SettingsIcon, StarIcon, TickIcon,
   UploadIcon, UsersIcon,
+  ToolsIcon,
 } from "@/components/icons";
 import { MobileTabBar, type TabKey } from "@/components/MobileTabBar";
 import ThemeToggle from "@/components/ThemeToggle";
@@ -160,6 +161,7 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
                 { id: "upload", label: "Upload Movie", Icon: UploadIcon },
                 { id: "categories", label: "Categories", Icon: CategoryIcon },
                 { id: "users", label: "User", Icon: UsersIcon },
+                { id: "tools", label: "AI Tools", Icon: ToolsIcon },
               ].map((item) => (
                 <a key={item.id} className="side-link" href={`/admin?tab=${item.id}`}>
                   <span className="side-icon"><item.Icon size={19} /></span>

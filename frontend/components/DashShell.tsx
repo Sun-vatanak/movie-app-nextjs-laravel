@@ -19,6 +19,7 @@ import {
   SettingsIcon,
   UploadIcon,
   UsersIcon,
+  ToolsIcon,
 } from "@/components/icons";
 
 /** ONE sidebar style for every logged-in page (account, admin, pricing —
@@ -59,6 +60,7 @@ export default function DashShell({
     { id: "upload", label: "Upload Movie", Icon: UploadIcon },
     { id: "categories", label: "Categories", Icon: CategoryIcon },
     { id: "users", label: "User", Icon: UsersIcon },
+    { id: "tools", label: "AI Tools", Icon: ToolsIcon },
   ];
 
   return (

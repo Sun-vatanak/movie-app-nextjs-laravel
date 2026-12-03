@@ -10,6 +10,9 @@ use App\Models\Subscription;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 class AdminController extends Controller
 {
@@ -190,5 +193,127 @@ class AdminController extends Controller
         $category->delete();
 
         return response()->json(['message' => 'Category deleted']);
+    }
+
+    /** POST /api/admin/import-video  { url, movie_id }
+     *  Downloads a video file from a direct link on another website and
+     *  attaches it to an existing movie as its video. */
+    public function importVideo(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'url' => ['required', 'url'],
+            'movie_id' => ['required', 'exists:movies,id'],
+        ]);
+
+        $movie = Movie::findOrFail($data['movie_id']);
+
+        $ext = strtolower(pathinfo(parse_url($data['url'], PHP_URL_PATH) ?? '', PATHINFO_EXTENSION));
+        if (!in_array($ext, ['mp4', 'webm', 'mov', 'm4v'], true)) {
+            return response()->json([
+                'message' => 'The link must point directly to a video file (mp4, webm, mov). For YouTube and other video pages, use the Khmer Dub tool instead.',
+            ], 422);
+        }
+
+        $relative = 'videos/imported-' . Str::random(16) . '.' . $ext;
+        $absolute = Storage::disk('public')->path($relative);
+
+        try {
+            $response = Http::withOptions(['sink' => $absolute])->timeout(900)->get($data['url']);
+            if (!$response->successful()) {
+                @unlink($absolute);
+                return response()->json(['message' => 'The other website refused the download (HTTP ' . $response->status() . ').'], 422);
+            }
+        } catch (\Throwable $e) {
+            @unlink($absolute);
+            return response()->json(['message' => 'The download failed. Check the link and try again.'], 422);
+        }
+
+        $size = @filesize($absolute) ?: 0;
+        if ($size < 10000) {
+            @unlink($absolute);
+            return response()->json(['message' => 'The downloaded file is too small to be a video - the link probably points to a web page, not a file.'], 422);
+        }
+        if ($size > 500 * 1024 * 1024) {
+            @unlink($absolute);
+            return response()->json(['message' => 'That video is larger than 500 MB.'], 422);
+        }
+
+        $movie->video_url = url('/storage/' . $relative);
+        $movie->save();
+
+        return response()->json([
+            'message' => "Downloaded (" . round($size / 1048576, 1) . " MB) and attached to {$movie->title}.",
+            'movie' => $movie,
+        ]);
+    }
+
+    /** POST /api/admin/translate-srt  (multipart: subtitle=.srt file)
+     *  Translates a Chinese subtitle file to Khmer, line by line, keeping
+     *  the timings. Returns the cues (for preview) and the finished .srt. */
+    public function translateSrt(Request $request): JsonResponse
+    {
+        $request->validate([
+            'subtitle' => ['required', 'file', 'max:2048'],
+        ]);
+
+        $raw = (string) file_get_contents($request->file('subtitle')->getRealPath());
+        $raw = preg_replace('/^\xEF\xBB\xBF/', '', $raw) ?? $raw;
+
+        $cues = [];
+        foreach (preg_split('/\r?\n\s*\r?\n/', trim($raw)) ?: [] as $block) {
+            $lines = array_values(array_filter(
+                array_map('trim', preg_split('/\r?\n/', (string) $block) ?: []),
+                fn ($l) => $l !== ''
+            ));
+            $timeIdx = null;
+            foreach ($lines as $i => $line) {
+                if (str_contains($line, '-->')) {
+                    $timeIdx = $i;
+                    break;
+                }
+            }
+            if ($timeIdx === null) {
+                continue;
+            }
+            [$start, $end] = array_map('trim', explode('-->', $lines[$timeIdx]));
+            $text = implode(' ', array_slice($lines, $timeIdx + 1));
+            if ($text !== '') {
+                $cues[] = ['start' => $start, 'end' => $end, 'zh' => $text, 'km' => ''];
+            }
+        }
+
+        if (!$cues) {
+            return response()->json(['message' => 'No subtitle lines were found in that file.'], 422);
+        }
+        if (count($cues) > 300) {
+            return response()->json(['message' => 'That file has more than 300 lines. Please use a trailer subtitle.'], 422);
+        }
+
+        foreach ($cues as &$cue) {
+            try {
+                $res = Http::timeout(15)->get('https://translate.googleapis.com/translate_a/single', [
+                    'client' => 'gtx',
+                    'sl' => 'zh-CN',
+                    'tl' => 'km',
+                    'dt' => 't',
+                    'q' => $cue['zh'],
+                ]);
+                $out = '';
+                foreach (($res->json()[0] ?? []) as $segment) {
+                    $out .= $segment[0] ?? '';
+                }
+                $cue['km'] = trim($out) !== '' ? trim($out) : $cue['zh'];
+            } catch (\Throwable $e) {
+                $cue['km'] = $cue['zh'];
+            }
+        }
+        unset($cue);
+
+        $srt = '';
+        foreach ($cues as $i => $cue) {
+            $srt .= ($i + 1) . "\n{$cue['start']} --> {$cue['end']}\n{$cue['km']}\n\n";
+        }
+
+        return response()->json(['cues' => $cues, 'srt' => $srt]);
     }
 }

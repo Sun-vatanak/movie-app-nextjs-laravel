@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""
+Khmer dub pipeline for Movieflix trailers.
+
+Pipeline (exactly what the admin "AI Tools" tab describes):
+  1. Download a video from another website (yt-dlp) and catch its
+     original subtitles (Chinese).
+  2. Translate the subtitles from Chinese to Khmer (Google Translate
+     via deep-translator).
+  3. Speak the Khmer lines with VoxCPM2 (openbmb/VoxCPM2), placed at
+     each subtitle's timing.
+  4. Mix the Khmer voice track into a trailer-length cut of the video
+     with ffmpeg (original audio kept quietly underneath by default).
+
+One-time install (Terminal):
+  pip3 install yt-dlp deep-translator voxcpm soundfile numpy
+  brew install ffmpeg        # if ffmpeg is missing
+
+Usage:
+  python3 dub.py --url "https://www.youtube.com/watch?v=..."
+  python3 dub.py --url "https://example.com/movie.mp4" --srt chinese.srt
+  python3 dub.py --url "..." --seconds 60 --out my_trailer.mp4
+
+Notes:
+  - VoxCPM2 is a 2B-parameter model. A CUDA graphics card is strongly
+    recommended; on a plain Mac (CPU/MPS) it works but is slow.
+  - VoxCPM2 officially supports 30 languages; Khmer is not in the
+    official list, so pronunciation quality may vary.
+  - Only download videos you have the right to use.
+"""
+
+import argparse
+import glob
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+SAMPLE_RATE = 48000  # VoxCPM2 output rate
+
+
+def run(cmd, **kw):
+    print("+", " ".join(str(c) for c in cmd))
+    subprocess.run(cmd, check=True, **kw)
+
+
+def parse_srt(path):
+    """Return a list of {start, end, text} in seconds."""
+    raw = open(path, encoding="utf-8-sig").read()
+    cues = []
+    for block in re.split(r"\n\s*\n", raw.strip()):
+        lines = [l.strip() for l in block.splitlines() if l.strip()]
+        t_idx = next((i for i, l in enumerate(lines) if "-->" in l), None)
+        if t_idx is None:
+            continue
+        def to_sec(ts):
+            ts = ts.replace(",", ".")
+            h, m, rest = ts.split(":")
+            return int(h) * 3600 + int(m) * 60 + float(rest)
+        start_s, end_s = [x.strip() for x in lines[t_idx].split("-->")]
+        text = " ".join(lines[t_idx + 1:])
+        if text:
+            cues.append({"start": to_sec(start_s), "end": to_sec(end_s), "text": text})
+    return cues
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Make a Khmer-voiced trailer.")
+    ap.add_argument("--url", required=True, help="Video page (YouTube, Bilibili, ...) or a direct video file link")
+    ap.add_argument("--srt", default=None, help="Chinese subtitle .srt file (skip if the site provides subtitles)")
+    ap.add_argument("--seconds", type=int, default=90, help="Trailer length in seconds (default 90)")
+    ap.add_argument("--out", default="trailer_khmer.mp4", help="Output file (default trailer_khmer.mp4)")
+    ap.add_argument("--replace-audio", action="store_true", help="Replace the original audio instead of mixing it quietly underneath")
+    args = ap.parse_args()
+
+    work = tempfile.mkdtemp(prefix="khmer-dub-")
+    print("Working in", work)
+
+    # ---- 1. Download video + catch Chinese subtitles -------------------
+    run([
+        "yt-dlp",
+        "-f", "mp4/best",
+        "-o", os.path.join(work, "video.%(ext)s"),
+        "--write-subs", "--write-auto-subs",
+        "--sub-langs", "zh-Hans,zh-Hant,zh,zh-CN,zh-TW",
+        "--sub-format", "srt/vtt/best",
+        "--convert-subs", "srt",
+        args.url,
+    ])
+    videos = [f for f in glob.glob(os.path.join(work, "video.*"))
+              if not f.endswith((".srt", ".vtt"))]
+    if not videos:
+        sys.exit("Download failed: no video file was produced.")
+    video = videos[0]
+
+    srt_path = args.srt
+    if not srt_path:
+        subs = sorted(glob.glob(os.path.join(work, "*.srt")))
+        if not subs:
+            sys.exit("No Chinese subtitles were found for this video. "
+                     "Download the subtitle yourself and pass it with --srt.")
+        srt_path = subs[0]
+    print("Subtitle file:", srt_path)
+
+    # ---- Cut the trailer ----------------------------------------------
+    trailer = os.path.join(work, "trailer_src.mp4")
+    run(["ffmpeg", "-y", "-i", video, "-t", str(args.seconds),
+         "-c:v", "libx264", "-c:a", "aac", trailer])
+
+    cues = [c for c in parse_srt(srt_path) if c["start"] < args.seconds]
+    if not cues:
+        sys.exit("The subtitle has no lines inside the trailer length.")
+    print(f"{len(cues)} subtitle lines in the trailer.")
+
+    # ---- 2. Translate Chinese -> Khmer ---------------------------------
+    from deep_translator import GoogleTranslator
+    translator = GoogleTranslator(source="zh-CN", target="km")
+    for i, cue in enumerate(cues, 1):
+        try:
+            cue["km"] = translator.translate(cue["text"]) or cue["text"]
+        except Exception:
+            cue["km"] = cue["text"]
+        print(f"[{i}/{len(cues)}] {cue['text']}  ->  {cue['km']}")
+
+    # Save the Khmer subtitle next to the output, for the admin tab.
+    khmer_srt = os.path.splitext(args.out)[0] + "_khmer.srt"
+    def fmt(ts):
+        h = int(ts // 3600); m = int((ts % 3600) // 60); s = ts % 60
+        return f"{h:02d}:{m:02d}:{s:06.3f}".replace(".", ",")
+    with open(khmer_srt, "w", encoding="utf-8") as f:
+        for i, cue in enumerate(cues, 1):
+            f.write(f"{i}\n{fmt(cue['start'])} --> {fmt(cue['end'])}\n{cue['km']}\n\n")
+    print("Khmer subtitle saved:", khmer_srt)
+
+    # ---- 3. VoxCPM2 speaks the Khmer lines ------------------------------
+    import numpy as np
+    import soundfile as sf
+    from voxcpm import VoxCPM
+
+    print("Loading VoxCPM2 (first run downloads the model)...")
+    model = VoxCPM.from_pretrained("openbmb/VoxCPM2", load_denoiser=False)
+
+    total = int(args.seconds * SAMPLE_RATE)
+    track = np.zeros(total, dtype=np.float32)
+    for i, cue in enumerate(cues, 1):
+        wav = model.generate(text=cue["km"], cfg_value=2.0, inference_timesteps=10)
+        wav = np.asarray(wav, dtype=np.float32).reshape(-1)
+        start = int(cue["start"] * SAMPLE_RATE)
+        end = min(int(cue["end"] * SAMPLE_RATE), total)
+        room = max(0, end - start)
+        clip = wav[:room] if len(wav) > room else wav
+        track[start:start + len(clip)] += clip
+        print(f"[{i}/{len(cues)}] voice at {cue['start']:.1f}s")
+
+    dub_wav = os.path.join(work, "dub.wav")
+    sf.write(dub_wav, track, SAMPLE_RATE)
+
+    # ---- 4. Mix into the trailer ---------------------------------------
+    if args.replace_audio:
+        run(["ffmpeg", "-y", "-i", trailer, "-i", dub_wav,
+             "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-shortest", args.out])
+    else:
+        run(["ffmpeg", "-y", "-i", trailer, "-i", dub_wav,
+             "-filter_complex", "[0:a]volume=0.12[bg];[bg][1:a]amix=inputs=2:duration=first[a]",
+             "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-shortest", args.out])
+    print("Done:", args.out)
+
+
+if __name__ == "__main__":
+    main()

@@ -134,3 +134,46 @@ export async function renameAdminGenre(from: string, to: string): Promise<{ upda
   if (!res.ok) throw new Error(data.message || "Renaming the category failed.");
   return data;
 }
+
+export interface SrtCue {
+  start: string;
+  end: string;
+  zh: string;
+  km: string;
+}
+
+/** Download a video file from a direct link on another website and
+ *  attach it to an existing movie as its video. */
+export async function importAdminVideo(
+  url: string,
+  movieId: number
+): Promise<{ message: string }> {
+  const res = await fetch(`${API_URL}/admin/import-video`, {
+    method: "POST",
+    headers: {
+      ...authHeaders(),
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({ url, movie_id: movieId }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "The download failed.");
+  return data;
+}
+
+/** Translate an uploaded Chinese .srt subtitle file to Khmer. */
+export async function translateAdminSrt(
+  file: File
+): Promise<{ cues: SrtCue[]; srt: string }> {
+  const form = new FormData();
+  form.append("subtitle", file);
+  const res = await fetch(`${API_URL}/admin/translate-srt`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: form,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "Translation failed.");
+  return data;
+}
