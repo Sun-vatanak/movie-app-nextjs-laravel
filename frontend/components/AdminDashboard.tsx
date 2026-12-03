@@ -43,6 +43,14 @@ const STEP_LABELS: Record<string, string> = {
   error: "Stopped with an error - see the log below.",
 };
 
+const STAGES = [
+  { id: "downloading", label: "Download" },
+  { id: "cutting", label: "Prepare video" },
+  { id: "translating", label: "Translate" },
+  { id: "speaking", label: "AI voice" },
+  { id: "mixing", label: "Mix & attach" },
+];
+
 type Tab = "dashboard" | "movies" | "upload" | "categories" | "users" | "tools";
 
 const emptyForm = {
@@ -85,6 +93,8 @@ export default function AdminDashboard() {
   const [pipeLang, setPipeLang] = useState("zh");
   const [pipeError, setPipeError] = useState("");
   const [jobId, setJobId] = useState<string | null>(null);
+  const [jobStartedAt, setJobStartedAt] = useState<number | null>(null);
+  const [elapsed, setElapsed] = useState(0);
   const [job, setJob] = useState<DubJob | null>(null);
   const [srtFile, setSrtFile] = useState<File | null>(null);
   const [srtLang, setSrtLang] = useState("zh");
@@ -132,6 +142,8 @@ export default function AdminDashboard() {
   async function onStartDub() {
     setPipeError("");
     setJob(null);
+    setJobStartedAt(Date.now());
+    setElapsed(0);
     try {
       const j = await startDubJob(pipeUrl.trim(), Number(pipeMovieId), Number(pipeSeconds), pipeLang);
       setJob(j);
@@ -147,6 +159,16 @@ export default function AdminDashboard() {
       setPipeMovieId(String(movies[0].id));
     }
   }, [movies, pipeMovieId]);
+
+  // Tick the elapsed-time clock while a job runs.
+  useEffect(() => {
+    if (!jobStartedAt || job?.status !== "running") return;
+    const t = window.setInterval(
+      () => setElapsed(Math.floor((Date.now() - jobStartedAt) / 1000)),
+      1000
+    );
+    return () => window.clearInterval(t);
+  }, [jobStartedAt, job?.status]);
 
   // Poll the running dub job until it finishes.
   useEffect(() => {
@@ -633,13 +655,25 @@ export default function AdminDashboard() {
                 <option value="zh">Subtitles: Chinese</option>
                 <option value="en">Subtitles: English</option>
               </select>
-              <button className="primary-btn" disabled={!pipeUrl.trim() || !pipeMovieId || job?.status === "running"} onClick={onStartDub}>{job?.status === "running" ? "Working…" : "Start - make Khmer version"}</button>
+              <button className="primary-btn" disabled={!pipeUrl.trim() || !pipeMovieId || job?.status === "running"} onClick={onStartDub}>{job?.status === "running" ? (<><span className="spinner" /> Working…</>) : "Start - make Khmer version"}</button>
             </div>
             {!pipeMovieId && <p className="meta"><strong>Choose a movie first</strong> - the Start button unlocks when a movie is picked.</p>}
             {pipeError && <p className="form-error">{pipeError}</p>}
             {job && (
               <div className="job-status">
-                <p className="job-step">{STEP_LABELS[job.step] ?? job.step}{job.detail ? ` (${job.detail})` : ""}</p>
+                <div className="job-steps">
+                  {STAGES.map((st, idx) => {
+                    const stageIdx = job.step === "done" ? STAGES.length : Math.max(0, STAGES.findIndex((x) => x.id === job.step));
+                    const state = job.status === "done" || idx < stageIdx ? "done" : idx === stageIdx ? (job.status === "error" ? "error" : "active") : "todo";
+                    return (
+                      <div key={st.id} className={`job-step-item ${state}`}>
+                        <span className="job-step-dot">{state === "done" ? "✓" : state === "error" ? "✕" : state === "active" ? <span className="spinner" /> : idx + 1}</span>
+                        <span>{st.label}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+                <p className="job-step">{STEP_LABELS[job.step] ?? job.step}{job.detail ? ` (${job.detail})` : ""}{job.status === "running" && elapsed > 0 ? ` · ${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}` : ""}</p>
                 {job.status === "done" && job.video_url && (
                   <video className="job-video" src={job.video_url} controls preload="metadata" />
                 )}
@@ -658,7 +692,7 @@ export default function AdminDashboard() {
                 <option value="zh">From Chinese</option>
                 <option value="en">From English</option>
               </select>
-              <button className="primary-btn" disabled={srtBusy || !srtFile} onClick={onTranslateSrt}>{srtBusy ? "Translating…" : "Translate to Khmer"}</button>
+              <button className="primary-btn" disabled={srtBusy || !srtFile} onClick={onTranslateSrt}>{srtBusy ? (<><span className="spinner" /> Translating…</>) : "Translate to Khmer"}</button>
               {srtResult && <button className="list-btn" onClick={downloadKhmerSrt}>Download Khmer .srt</button>}
             </div>
             {srtError && <p className="form-error">{srtError}</p>}
