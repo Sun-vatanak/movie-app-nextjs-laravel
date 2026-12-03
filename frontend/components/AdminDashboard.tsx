@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchAdminStats, getSavedUser, type AuthUser } from "@/lib/auth";
 import DashShell from "@/components/DashShell";
-import { useAdminTab } from "@/components/AdminTabContext";
 import { StarIcon } from "@/components/icons";
 import {
   deleteAdminMovie,
@@ -41,15 +40,9 @@ const emptyForm = {
 export default function AdminDashboard() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [adminUser, setAdminUser] = useState<AuthUser | null>(null);
-  // The current section is shared with the sidebar (DashShell) through
-  // AdminTabContext; the local state is only a fallback.
-  const adminTab = useAdminTab();
-  const [localTab, setLocalTab] = useState<Tab>("dashboard");
-  const tab = (adminTab?.tab as Tab) ?? localTab;
-  const setTab = (t: Tab) => {
-    if (adminTab) adminTab.setTab(t);
-    else setLocalTab(t);
-  };
+  // The current section lives here and is passed down to the sidebar in
+  // DashShell (adminTab / onAdminTabChange), so sidebar clicks switch it.
+  const [tab, setTab] = useState<Tab>("dashboard");
   const [stats, setStats] = useState<Stats | null>(null);
   const [movies, setMovies] = useState<AdminMovie[]>([]);
   const [users, setUsers] = useState<AdminUser[]>([]);
@@ -228,7 +221,7 @@ export default function AdminDashboard() {
   const newestUsers = users.slice(0, 5);
 
   return (
-    <DashShell active="admin" user={adminUser}>
+    <DashShell active="admin" user={adminUser} adminTab={tab} onAdminTabChange={(t) => setTab(t as Tab)}>
       <section className="box section">
         <div className="box-head"><h2>Admin Dashboard</h2></div>
         <p className="meta">Use the sidebar to switch sections: Dashboard, Movies, Upload Movie, Categories and User.</p>

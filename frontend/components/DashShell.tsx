@@ -1,10 +1,9 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { AuthUser } from "@/lib/auth";
 import { MobileTabBarLinks } from "@/components/MobileTabBar";
 import ThemeToggle from "@/components/ThemeToggle";
-import { AdminTabContext } from "@/components/AdminTabContext";
 import {
   AdminIcon,
   CategoryIcon,
@@ -26,18 +25,23 @@ import {
 /** Dashboard layout for the account, admin and pricing pages, with the
  *  same sidebar as the home page. On the admin page the sidebar switches
  *  to the admin sections (Dashboard, Movies, Upload Movie, Categories,
- *  User) and drives the admin view through AdminTabContext; everywhere
- *  else the browse items link back to the home page. */
+ *  User) — the admin page passes its current section and a change handler
+ *  down (adminTab / onAdminTabChange), so clicks switch the view.
+ *  Everywhere else the browse items link back to the home page. */
 export default function DashShell({
   active,
   user,
+  adminTab,
+  onAdminTabChange,
   children,
 }: {
   active: "account" | "admin" | "pricing";
   user: AuthUser | null;
+  adminTab?: string;
+  onAdminTabChange?: (tab: string) => void;
   children: ReactNode;
 }) {
-  const [adminTab, setAdminTab] = useState("dashboard");
+  const currentAdminTab = adminTab ?? "dashboard";
   const isAdminPage = active === "admin";
 
   const browseNav = [
@@ -59,7 +63,6 @@ export default function DashShell({
   ];
 
   return (
-    <AdminTabContext.Provider value={{ tab: adminTab, setTab: setAdminTab }}>
       <div className="shell">
         <aside className="sidebar box">
           <div className="brand">
@@ -73,8 +76,8 @@ export default function DashShell({
                 {adminNav.map((item) => (
                   <button
                     key={item.id}
-                    className={adminTab === item.id ? "side-link side-link-active" : "side-link"}
-                    onClick={() => setAdminTab(item.id)}
+                    className={currentAdminTab === item.id ? "side-link side-link-active" : "side-link"}
+                    onClick={() => onAdminTabChange?.(item.id)}
                   >
                     <span className="side-icon"><item.Icon size={19} /></span>
                     {item.label}
@@ -118,6 +121,5 @@ export default function DashShell({
 
         <MobileTabBarLinks active={active === "account" ? "profile" : undefined} />
       </div>
-    </AdminTabContext.Provider>
   );
 }
