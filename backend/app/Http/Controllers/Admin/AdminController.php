@@ -553,6 +553,154 @@ class AdminController extends Controller
         return response()->json(['id' => $id, 'status' => 'running', 'step' => 'starting']);
     }
 
+    /** POST /api/admin/cut-jobs  (multipart or fields)
+     *  Cut a clip out of a video the user already has (an uploaded
+     *  file, or a path on this Mac), ready to post to Facebook /
+     *  YouTube. Runs tools/video-cut/cut.py in the background;
+     *  poll cutJob() for progress and the download URL. */
+    public function startCutJob(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'start' => ['nullable', 'string'],
+            'end' => ['nullable', 'string'],
+            'aspect' => ['nullable', 'string', 'in:original,vertical'],
+            'video_path' => ['nullable', 'string'],
+            'video' => ['nullable', 'file', 'max:5120000'],
+        ]);
+
+        $script = null;
+        foreach ([
+            env('CUT_TOOL_PATH'),
+            base_path('../../movie-app-nextjs-laravel/tools/video-cut/cut.py'),
+            base_path('tools/video-cut/cut.py'),
+        ] as $candidate) {
+            if ($candidate && is_file($candidate)) {
+                $script = $candidate;
+                break;
+            }
+        }
+        if (!$script) {
+            return response()->json(['message' => 'The cutter tool (tools/video-cut/cut.py) was not found on this computer.'], 422);
+        }
+        $python = null;
+        foreach (['/opt/homebrew/bin/python3', '/opt/homebrew/bin/python3.13', '/opt/homebrew/bin/python3.12', '/usr/local/bin/python3', '/usr/bin/python3', 'python3'] as $candidate) {
+            if ($candidate === 'python3' || is_executable($candidate)) {
+                $python = $candidate;
+                break;
+            }
+        }
+        $hasFfmpeg = false;
+        foreach (['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg'] as $candidate) {
+            if (is_executable($candidate)) {
+                $hasFfmpeg = true;
+                break;
+            }
+        }
+        if (!$hasFfmpeg) {
+            return response()->json(['message' => 'ffmpeg is not installed yet. Open Terminal and run: brew install ffmpeg - then press Start again.'], 422);
+        }
+
+        $id = Str::random(12);
+        $dir = storage_path('app/cut-jobs/' . $id);
+        @mkdir($dir, 0777, true);
+
+        $videoFile = null;
+        if ($request->hasFile('video')) {
+            $ext = strtolower($request->file('video')->getClientOriginalExtension() ?: 'mp4');
+            $videoFile = $dir . '/input.' . preg_replace('/[^a-z0-9]/', '', $ext);
+            $request->file('video')->move($dir, basename($videoFile));
+        } elseif (!empty($data['video_path'])) {
+            if (!is_file($data['video_path'])) {
+                return response()->json(['message' => 'Video file not found on this Mac: ' . $data['video_path']], 422);
+            }
+            $videoFile = $data['video_path'];
+        }
+        if (!$videoFile) {
+            return response()->json(['message' => 'Choose a video file, or paste its path on this Mac.'], 422);
+        }
+
+        file_put_contents($dir . '/job.json', json_encode([
+            'id' => $id,
+            'attached' => false,
+        ]));
+
+        $cmd = sprintf(
+            'cd %s && nohup %s %s --file %s --start %s --aspect %s --out %s --progress %s%s > %s 2>&1 < /dev/null &',
+            escapeshellarg($dir),
+            escapeshellarg($python),
+            escapeshellarg($script),
+            escapeshellarg($videoFile),
+            escapeshellarg(($data['start'] ?? '') !== '' ? $data['start'] : '0'),
+            escapeshellarg($data['aspect'] ?? 'original'),
+            escapeshellarg($dir . '/clip.mp4'),
+            escapeshellarg($dir . '/progress.json'),
+            !empty($data['end']) ? ' --end ' . escapeshellarg($data['end']) : '',
+            escapeshellarg($dir . '/log.txt')
+        );
+        $proc = proc_open($cmd, [
+            0 => ['file', '/dev/null', 'r'],
+            1 => ['file', $dir . '/log.txt', 'a'],
+            2 => ['file', $dir . '/log.txt', 'a'],
+        ], $pipes);
+        if (is_resource($proc)) {
+            proc_close($proc);
+        }
+
+        return response()->json(['id' => $id, 'status' => 'running', 'step' => 'starting']);
+    }
+
+    /** GET /api/admin/cut-jobs/{id} - progress + the clip URL when done. */
+    public function cutJob(string $id): JsonResponse
+    {
+        if (!preg_match('/^[A-Za-z0-9]+$/', $id)) {
+            return response()->json(['message' => 'Bad job id.'], 404);
+        }
+        $dir = storage_path('app/cut-jobs/' . $id);
+        $jobFile = $dir . '/job.json';
+        if (!is_file($jobFile)) {
+            return response()->json(['message' => 'Job not found.'], 404);
+        }
+        $job = json_decode((string) file_get_contents($jobFile), true) ?: [];
+        $progress = is_file($dir . '/progress.json')
+            ? (json_decode((string) file_get_contents($dir . '/progress.json'), true) ?: [])
+            : [];
+        $step = $progress['step'] ?? 'starting';
+        $status = $step === 'done' ? 'done' : ($step === 'error' ? 'error' : 'running');
+
+        $log = '';
+        if (is_file($dir . '/log.txt')) {
+            $lines = file($dir . '/log.txt', FILE_IGNORE_NEW_LINES) ?: [];
+            $log = implode("\n", array_slice($lines, -20));
+        }
+
+        $videoUrl = null;
+        if ($status === 'done' && empty($job['attached'])) {
+            $file = $dir . '/clip.mp4';
+            if (is_file($file)) {
+                $relative = 'videos/clip-' . $id . '.mp4';
+                $dest = Storage::disk('public')->path($relative);
+                @mkdir(dirname($dest), 0777, true);
+                if (@copy($file, $dest)) {
+                    $videoUrl = url('/storage/' . $relative);
+                    $job['attached'] = true;
+                    $job['video_url'] = $videoUrl;
+                    file_put_contents($jobFile, json_encode($job));
+                }
+            }
+        } elseif ($status === 'done') {
+            $videoUrl = $job['video_url'] ?? null;
+        }
+
+        return response()->json([
+            'id' => $id,
+            'status' => $status,
+            'step' => $step,
+            'detail' => $progress['detail'] ?? '',
+            'log' => $log,
+            'video_url' => $videoUrl,
+        ]);
+    }
+
     /** GET /api/admin/dub-jobs/{id}
      *  Progress of a dub job. When it finishes, the trailer is attached
      *  to the movie automatically. */

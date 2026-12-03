@@ -38,6 +38,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/import-video', [AdminController::class, 'importVideo']);
         Route::post('/dub-jobs', [AdminController::class, 'startDubJob']);
         Route::post('/dub-jobs/local', [AdminController::class, 'localDubJob']);
+        Route::post('/cut-jobs', [AdminController::class, 'startCutJob']);
+        Route::get('/cut-jobs/{id}', [AdminController::class, 'cutJob']);
         Route::get('/dub-jobs/{id}', [AdminController::class, 'dubJob']);
         Route::post('/translate-srt', [AdminController::class, 'translateSrt']);
         Route::post('/movies', [AdminController::class, 'storeMovie']);

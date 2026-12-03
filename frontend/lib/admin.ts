@@ -239,6 +239,40 @@ export async function startLocalDubJob(
   return data;
 }
 
+/** Start a video cut (clip for Facebook / YouTube) from a video file
+ *  the user already has. Poll fetchCutJob for the result. */
+export async function startCutJob(opts: {
+  videoFile?: File | null;
+  videoPath?: string;
+  start: string;
+  end: string;
+  aspect: string;
+}): Promise<DubJob> {
+  const form = new FormData();
+  form.append("start", opts.start || "0");
+  if (opts.end) form.append("end", opts.end);
+  form.append("aspect", opts.aspect);
+  if (opts.videoFile) form.append("video", opts.videoFile);
+  if (opts.videoPath) form.append("video_path", opts.videoPath);
+  const res = await fetch(`${API_URL}/admin/cut-jobs`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: form,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "Could not start the cut job.");
+  return data;
+}
+
+export async function fetchCutJob(id: string): Promise<DubJob> {
+  const res = await fetch(`${API_URL}/admin/cut-jobs/${id}`, {
+    headers: authHeaders(),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "Could not read the job status.");
+  return data;
+}
+
 export async function fetchDubJob(id: string): Promise<DubJob> {
   const res = await fetch(`${API_URL}/admin/dub-jobs/${id}`, {
     headers: authHeaders(),

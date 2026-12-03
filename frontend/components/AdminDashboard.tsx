@@ -14,6 +14,8 @@ import {
   fetchAdminUsers,
   renameAdminGenre,
   fetchDubJob,
+  startCutJob,
+  fetchCutJob,
   startDubJob,
   startLocalDubJob,
   saveAdminMovie,
@@ -97,6 +99,14 @@ export default function AdminDashboard() {
   const [ownVideoFile, setOwnVideoFile] = useState<File | null>(null);
   const [ownVideoPath, setOwnVideoPath] = useState("");
   const [ownSrtFile, setOwnSrtFile] = useState<File | null>(null);
+  const [cutFile, setCutFile] = useState<File | null>(null);
+  const [cutPath, setCutPath] = useState("");
+  const [cutStart, setCutStart] = useState("0");
+  const [cutEnd, setCutEnd] = useState("");
+  const [cutAspect, setCutAspect] = useState("original");
+  const [cutError, setCutError] = useState("");
+  const [cutJob, setCutJob] = useState<DubJob | null>(null);
+  const [cutJobId, setCutJobId] = useState<string | null>(null);
   const [pipeError, setPipeError] = useState("");
   const [jobId, setJobId] = useState<string | null>(null);
   const [jobStartedAt, setJobStartedAt] = useState<number | null>(null);
@@ -164,6 +174,48 @@ export default function AdminDashboard() {
       setPipeError(e instanceof Error ? e.message : "Could not start the dub job.");
     }
   }
+
+  async function onStartCut() {
+    setCutError("");
+    setCutJob(null);
+    try {
+      const j = await startCutJob({
+        videoFile: cutFile,
+        videoPath: cutPath.trim(),
+        start: cutStart.trim(),
+        end: cutEnd.trim(),
+        aspect: cutAspect,
+      });
+      setCutJob(j);
+      setCutJobId(j.id);
+    } catch (e) {
+      setCutError(e instanceof Error ? e.message : "Could not start the cut job.");
+    }
+  }
+
+  // Poll the running cut job until it finishes.
+  useEffect(() => {
+    if (!cutJobId) return;
+    let stop = false;
+    let timer = 0;
+    const tick = async () => {
+      try {
+        const j = await fetchCutJob(cutJobId);
+        if (stop) return;
+        setCutJob(j);
+        if (j.status === "running") {
+          timer = window.setTimeout(tick, 2500);
+        }
+      } catch {
+        if (!stop) timer = window.setTimeout(tick, 2500);
+      }
+    };
+    tick();
+    return () => {
+      stop = true;
+      window.clearTimeout(timer);
+    };
+  }, [cutJobId]);
 
   // Auto-pick the first movie so Start is ready to press.
   useEffect(() => {
@@ -716,6 +768,35 @@ export default function AdminDashboard() {
               </div>
             )}
             <p className="meta">First time only, the Mac needs the tools installed in Terminal: <code>pip3 install yt-dlp deep-translator voxcpm soundfile numpy curl-cffi</code> and <code>brew install ffmpeg</code>. The voice step is slow on a Mac without a graphics card, and Khmer is not in VoxCPM2's official language list, so the voice may not sound perfect - the translated subtitles are exact.</p>
+          </div>
+
+          <div className="tool-card">
+            <h3>Video Cutter - for Facebook / YouTube ✂️</h3>
+            <p className="meta">Cut a clip out of a video you already have: pick the file (or paste its path on this Mac), set the start and end time, and get an MP4 ready to post. Vertical (9:16) is for Facebook Reels and YouTube Shorts. Cutting does not change who owns a video - only post videos you have the right to use.</p>
+            <div className="tool-row">
+              <input type="file" accept="video/*,.mkv,.mp4,.mov,.webm,.avi" onChange={(e) => setCutFile(e.target.files?.[0] ?? null)} aria-label="Video file to cut" />
+              <input type="text" placeholder="...or the file path on this Mac" value={cutPath} onChange={(e) => setCutPath(e.target.value)} aria-label="Video file path on this Mac" />
+              <input type="text" placeholder="Start (0, 1:30, 1:02:03)" value={cutStart} onChange={(e) => setCutStart(e.target.value)} aria-label="Start time" />
+              <input type="text" placeholder="End (optional)" value={cutEnd} onChange={(e) => setCutEnd(e.target.value)} aria-label="End time" />
+              <select value={cutAspect} onChange={(e) => setCutAspect(e.target.value)} aria-label="Shape">
+                <option value="original">Shape: Original</option>
+                <option value="vertical">Shape: Vertical 9:16 (Reels / Shorts)</option>
+              </select>
+              <button className="primary-btn" disabled={(!cutFile && !cutPath.trim()) || cutJob?.status === "running"} onClick={onStartCut}>{cutJob?.status === "running" ? (<><span className="spinner" /> Cutting…</>) : "Cut video"}</button>
+            </div>
+            {cutError && <p className="form-error">{cutError}</p>}
+            {cutJob && (
+              <div className="job-status">
+                <p className="job-step">{cutJob.status === "done" ? "Done ✓" : cutJob.status === "error" ? `Stopped with an error${cutJob.detail ? ` - ${cutJob.detail}` : ""}` : "Cutting…"}</p>
+                {cutJob.status === "done" && cutJob.video_url && (
+                  <>
+                    <video className="job-video" src={cutJob.video_url} controls preload="metadata" />
+                    <p className="meta"><a href={cutJob.video_url} download>Download the clip</a> - then post it to Facebook or YouTube.</p>
+                  </>
+                )}
+                {cutJob.log && <pre className="job-log">{cutJob.log}</pre>}
+              </div>
+            )}
           </div>
 
           <div className="tool-card">
