@@ -187,6 +187,9 @@ export interface DubJob {
   detail?: string;
   log?: string;
   video_url?: string | null;
+  file_path?: string;
+  file_name?: string;
+  file_size?: number;
 }
 
 /** Start the one-process Khmer dub (download -> translate -> voice ->
@@ -266,6 +269,36 @@ export async function startCutJob(opts: {
 
 export async function fetchCutJob(id: string): Promise<DubJob> {
   const res = await fetch(`${API_URL}/admin/cut-jobs/${id}`, {
+    headers: authHeaders(),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "Could not read the job status.");
+  return data;
+}
+
+/** Download a video from a website/app link into a folder on this
+ *  Mac. Poll fetchDownloadJob for the saved file's path. */
+export async function startDownloadJob(
+  url: string,
+  quality: number = 1080,
+  folder: string = ""
+): Promise<DubJob> {
+  const res = await fetch(`${API_URL}/admin/download-jobs`, {
+    method: "POST",
+    headers: {
+      ...authHeaders(),
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({ url, quality, folder }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "Could not start the download.");
+  return data;
+}
+
+export async function fetchDownloadJob(id: string): Promise<DubJob> {
+  const res = await fetch(`${API_URL}/admin/download-jobs/${id}`, {
     headers: authHeaders(),
   });
   const data = await res.json().catch(() => ({}));

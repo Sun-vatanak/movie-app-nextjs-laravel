@@ -16,6 +16,8 @@ import {
   fetchDubJob,
   startCutJob,
   fetchCutJob,
+  startDownloadJob,
+  fetchDownloadJob,
   startDubJob,
   startLocalDubJob,
   saveAdminMovie,
@@ -107,6 +109,12 @@ export default function AdminDashboard() {
   const [cutError, setCutError] = useState("");
   const [cutJob, setCutJob] = useState<DubJob | null>(null);
   const [cutJobId, setCutJobId] = useState<string | null>(null);
+  const [dlUrl, setDlUrl] = useState("");
+  const [dlQuality, setDlQuality] = useState("1080");
+  const [dlFolder, setDlFolder] = useState("");
+  const [dlError, setDlError] = useState("");
+  const [dlJob, setDlJob] = useState<DubJob | null>(null);
+  const [dlJobId, setDlJobId] = useState<string | null>(null);
   const [pipeError, setPipeError] = useState("");
   const [jobId, setJobId] = useState<string | null>(null);
   const [jobStartedAt, setJobStartedAt] = useState<number | null>(null);
@@ -216,6 +224,42 @@ export default function AdminDashboard() {
       window.clearTimeout(timer);
     };
   }, [cutJobId]);
+
+  async function onStartDownload() {
+    setDlError("");
+    setDlJob(null);
+    try {
+      const j = await startDownloadJob(dlUrl.trim(), Number(dlQuality), dlFolder.trim());
+      setDlJob(j);
+      setDlJobId(j.id);
+    } catch (e) {
+      setDlError(e instanceof Error ? e.message : "Could not start the download.");
+    }
+  }
+
+  // Poll the running download until it finishes.
+  useEffect(() => {
+    if (!dlJobId) return;
+    let stop = false;
+    let timer = 0;
+    const tick = async () => {
+      try {
+        const j = await fetchDownloadJob(dlJobId);
+        if (stop) return;
+        setDlJob(j);
+        if (j.status === "running") {
+          timer = window.setTimeout(tick, 3000);
+        }
+      } catch {
+        if (!stop) timer = window.setTimeout(tick, 3000);
+      }
+    };
+    tick();
+    return () => {
+      stop = true;
+      window.clearTimeout(timer);
+    };
+  }, [dlJobId]);
 
   // Auto-pick the first movie so Start is ready to press.
   useEffect(() => {
@@ -795,6 +839,34 @@ export default function AdminDashboard() {
                   </>
                 )}
                 {cutJob.log && <pre className="job-log">{cutJob.log}</pre>}
+              </div>
+            )}
+          </div>
+
+          <div className="tool-card">
+            <h3>Video Downloader ⬇️</h3>
+            <p className="meta">Paste a link from a website or app (YouTube, Bilibili, Facebook, TikTok and many more) and the video is saved straight into a folder on this Mac - Downloads if you leave the folder empty. Re-running the same link resumes an unfinished download. Only download videos you have the right to keep and use.</p>
+            <div className="tool-row">
+              <input type="text" placeholder="Video link (YouTube, Bilibili, Facebook, TikTok...)" value={dlUrl} onChange={(e) => setDlUrl(e.target.value)} aria-label="Video link to download" />
+              <select value={dlQuality} onChange={(e) => setDlQuality(e.target.value)} aria-label="Download quality">
+                <option value="2160">Quality: 4K (2160p)</option>
+                <option value="1440">Quality: 1440p (2K)</option>
+                <option value="1080">Quality: 1080p</option>
+                <option value="720">Quality: 720p</option>
+                <option value="480">Quality: 480p</option>
+                <option value="0">Quality: Best available</option>
+              </select>
+              <input type="text" placeholder="Save to folder, e.g. ~/Downloads" value={dlFolder} onChange={(e) => setDlFolder(e.target.value)} aria-label="Folder on this Mac" />
+              <button className="primary-btn" disabled={!dlUrl.trim() || dlJob?.status === "running"} onClick={onStartDownload}>{dlJob?.status === "running" ? (<><span className="spinner" /> Downloading…</>) : "Download"}</button>
+            </div>
+            {dlError && <p className="form-error">{dlError}</p>}
+            {dlJob && (
+              <div className="job-status">
+                <p className="job-step">{dlJob.status === "done" ? "Done ✓" : dlJob.status === "error" ? `Stopped with an error${dlJob.detail ? ` - ${dlJob.detail}` : ""}` : "Downloading…"}</p>
+                {dlJob.status === "done" && dlJob.file_path && (
+                  <p className="meta">Saved: <strong>{dlJob.file_name}</strong>{dlJob.file_size ? ` (${(dlJob.file_size / (1024 * 1024)).toFixed(1)} MB)` : ""}<br />{dlJob.file_path}</p>
+                )}
+                {dlJob.log && <pre className="job-log">{dlJob.log}</pre>}
               </div>
             )}
           </div>

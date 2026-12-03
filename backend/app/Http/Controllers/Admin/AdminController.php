@@ -701,6 +701,138 @@ class AdminController extends Controller
         ]);
     }
 
+    /** POST /api/admin/download-jobs  { url, quality, folder }
+     *  Download a video from a website/app link straight into a
+     *  folder on this Mac (default ~/Downloads). Runs
+     *  tools/video-download/download.py in the background;
+     *  poll downloadJob() for the saved file's path. */
+    public function startDownloadJob(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'url' => ['required', 'url'],
+            'quality' => ['nullable', 'integer', 'in:0,480,720,1080,1440,2160'],
+            'folder' => ['nullable', 'string'],
+        ]);
+
+        $script = null;
+        foreach ([
+            env('DOWNLOAD_TOOL_PATH'),
+            base_path('../../movie-app-nextjs-laravel/tools/video-download/download.py'),
+            base_path('tools/video-download/download.py'),
+        ] as $candidate) {
+            if ($candidate && is_file($candidate)) {
+                $script = $candidate;
+                break;
+            }
+        }
+        if (!$script) {
+            return response()->json(['message' => 'The download tool (tools/video-download/download.py) was not found on this computer.'], 422);
+        }
+        $python = null;
+        $check = 'import importlib.util,sys; sys.exit(0 if importlib.util.find_spec("yt_dlp") else 1)';
+        foreach (['/opt/homebrew/bin/python3', '/opt/homebrew/bin/python3.13', '/opt/homebrew/bin/python3.12', '/usr/local/bin/python3', '/usr/bin/python3', 'python3'] as $candidate) {
+            if ($candidate !== 'python3' && !is_executable($candidate)) {
+                continue;
+            }
+            $code = 1;
+            exec(escapeshellarg($candidate) . ' -c ' . escapeshellarg($check) . ' 2>/dev/null', $unused, $code);
+            if ($code === 0) {
+                $python = $candidate;
+                break;
+            }
+        }
+        if (!$python) {
+            return response()->json(['message' => 'yt-dlp is not installed yet. Open Terminal and run: /opt/homebrew/bin/python3.13 -m pip install --break-system-packages yt-dlp - then press Start again.'], 422);
+        }
+
+        $home = getenv('HOME') ?: '';
+        $folder = trim((string) ($data['folder'] ?? ''));
+        if ($folder === '') {
+            $folder = '~/Downloads';
+        }
+        if (str_starts_with($folder, '~/')) {
+            $folder = $home . substr($folder, 1);
+        } elseif ($folder === '~') {
+            $folder = $home;
+        }
+        if (!str_starts_with($folder, '/')) {
+            return response()->json(['message' => 'The folder must be a full path on this Mac, e.g. ~/Downloads or /Users/you/Desktop.'], 422);
+        }
+        if (!is_dir($folder)) {
+            @mkdir($folder, 0777, true);
+        }
+        if (!is_dir($folder)) {
+            return response()->json(['message' => 'Could not create the folder: ' . $folder], 422);
+        }
+
+        $id = Str::random(12);
+        $dir = storage_path('app/download-jobs/' . $id);
+        @mkdir($dir, 0777, true);
+        file_put_contents($dir . '/job.json', json_encode([
+            'id' => $id,
+            'url' => $data['url'],
+            'folder' => $folder,
+        ]));
+
+        $cmd = sprintf(
+            'cd %s && nohup %s %s --url %s --quality %d --folder %s --progress %s > %s 2>&1 < /dev/null &',
+            escapeshellarg($dir),
+            escapeshellarg($python),
+            escapeshellarg($script),
+            escapeshellarg($data['url']),
+            (int) ($data['quality'] ?? 1080),
+            escapeshellarg($folder),
+            escapeshellarg($dir . '/progress.json'),
+            escapeshellarg($dir . '/log.txt')
+        );
+        $proc = proc_open($cmd, [
+            0 => ['file', '/dev/null', 'r'],
+            1 => ['file', $dir . '/log.txt', 'a'],
+            2 => ['file', $dir . '/log.txt', 'a'],
+        ], $pipes);
+        if (is_resource($proc)) {
+            proc_close($proc);
+        }
+
+        return response()->json(['id' => $id, 'status' => 'running', 'step' => 'starting']);
+    }
+
+    /** GET /api/admin/download-jobs/{id} - progress + saved file info. */
+    public function downloadJob(string $id): JsonResponse
+    {
+        if (!preg_match('/^[A-Za-z0-9]+$/', $id)) {
+            return response()->json(['message' => 'Bad job id.'], 404);
+        }
+        $dir = storage_path('app/download-jobs/' . $id);
+        if (!is_file($dir . '/job.json')) {
+            return response()->json(['message' => 'Job not found.'], 404);
+        }
+        $progress = is_file($dir . '/progress.json')
+            ? (json_decode((string) file_get_contents($dir . '/progress.json'), true) ?: [])
+            : [];
+        $step = $progress['step'] ?? 'starting';
+        $status = $step === 'done' ? 'done' : ($step === 'error' ? 'error' : 'running');
+
+        $log = '';
+        if (is_file($dir . '/log.txt')) {
+            $lines = file($dir . '/log.txt', FILE_IGNORE_NEW_LINES) ?: [];
+            $log = implode("\n", array_slice($lines, -20));
+        }
+
+        $filePath = $status === 'done' ? ($progress['detail'] ?? '') : '';
+        return response()->json([
+            'id' => $id,
+            'status' => $status,
+            'step' => $step,
+            'detail' => $progress['detail'] ?? '',
+            'log' => $log,
+            'video_url' => null,
+            'file_path' => $filePath,
+            'file_name' => $filePath !== '' ? basename($filePath) : '',
+            'file_size' => $filePath !== '' && is_file($filePath) ? filesize($filePath) : 0,
+        ]);
+    }
+
     /** GET /api/admin/dub-jobs/{id}
      *  Progress of a dub job. When it finishes, the trailer is attached
      *  to the movie automatically. */
