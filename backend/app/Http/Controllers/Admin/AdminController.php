@@ -439,7 +439,7 @@ class AdminController extends Controller
             'lang' => ['nullable', 'string', 'in:zh,en'],
             'video_path' => ['nullable', 'string'],
             'srt_path' => ['nullable', 'string'],
-            'video' => ['nullable', 'file', 'max:5120000'],
+            'video' => ['nullable', 'file', 'max:6291456'],
             'subtitle' => ['nullable', 'file', 'max:10240'],
         ]);
 
@@ -565,7 +565,7 @@ class AdminController extends Controller
             'end' => ['nullable', 'string'],
             'aspect' => ['nullable', 'string', 'in:original,vertical'],
             'video_path' => ['nullable', 'string'],
-            'video' => ['nullable', 'file', 'max:5120000'],
+            'video' => ['nullable', 'file', 'max:6291456'],
         ]);
 
         $script = null;
@@ -917,7 +917,7 @@ class AdminController extends Controller
         $data = $request->validate([
             'lang' => ['nullable', 'string', 'in:zh,en'],
             'audio_path' => ['nullable', 'string'],
-            'audio' => ['nullable', 'file', 'max:1024000'],
+            'audio' => ['nullable', 'file', 'max:6291456'],
         ]);
 
         $script = null;
