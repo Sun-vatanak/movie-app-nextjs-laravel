@@ -364,7 +364,7 @@ class AdminController extends Controller
             }
         }
         if (!$python) {
-            return response()->json(['message' => 'The dub tools are not installed yet. Open Terminal and run: pip3 install yt-dlp deep-translator voxcpm soundfile numpy - then press Start again.'], 422);
+            return response()->json(['message' => 'The dub tools are not installed yet. Open Terminal and run: pip3 install yt-dlp deep-translator voxcpm soundfile numpy curl-cffi - then press Start again.'], 422);
         }
         $hasFfmpeg = false;
         foreach (['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg'] as $candidate) {

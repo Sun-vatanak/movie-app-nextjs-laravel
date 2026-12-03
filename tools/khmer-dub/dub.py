@@ -38,6 +38,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 SAMPLE_RATE = 48000  # VoxCPM2 output rate
 
@@ -92,22 +93,22 @@ def run(cmd, **kw):
     subprocess.run(cmd, check=True, **kw)
 
 
-def download_video(url, work, sub_langs):
-    """Download with yt-dlp. YouTube blocks plain downloads more and
-    more, so try several routes: different player clients, a cookies.txt
-    file if the user exported one, then browser cookies (Brave first -
-    that is this Mac's browser - then Chrome, then Safari)."""
-    base = ytdlp_cmd() + [
-        "-f", "mp4/best",
-        "-o", os.path.join(work, "video.%(ext)s"),
-        "--write-subs", "--write-auto-subs",
-        "--sub-langs", sub_langs,
-        "--sub-format", "srt/vtt/best",
-        "--convert-subs", "srt",
-    ]
+def _impersonate_args():
+    """Chrome TLS impersonation for yt-dlp, when curl-cffi is installed.
+    YouTube's subtitle server rejects plain Python requests."""
+    try:
+        import curl_cffi  # noqa: F401
+        return ["--impersonate", "chrome"]
+    except Exception:
+        return []
+
+
+def _routes():
+    """Download routes, best first. The android/ios player worked when
+    the web players were blocked, so it goes first."""
     attempts = [
-        ("plain", []),
         ("android/ios app player", ["--extractor-args", "youtube:player_client=android,ios"]),
+        ("plain", []),
         ("embedded player", ["--extractor-args", "youtube:player_client=web_embedded,mweb"]),
     ]
     for cookies_file in (os.path.expanduser("~/cookies.txt"),
@@ -120,23 +121,63 @@ def download_video(url, work, sub_langs):
         ("chrome cookies", ["--cookies-from-browser", "chrome"]),
         ("safari cookies", ["--cookies-from-browser", "safari"]),
     ]
-    for label, extra in attempts:
-        cmd = base + extra + [url]
-        print("+", " ".join(str(c) for c in cmd))
-        proc = subprocess.run(cmd)
-        videos = [f for f in glob.glob(os.path.join(work, "video.*"))
-                  if not f.endswith((".srt", ".vtt"))]
-        if proc.returncode == 0 and videos:
-            return videos[0]
+    return attempts
+
+
+def _try(cmd):
+    print("+", " ".join(str(c) for c in cmd))
+    return subprocess.run(cmd).returncode
+
+
+def download_video(url, work):
+    """Download just the video file, trying each route in turn."""
+    base = ytdlp_cmd() + _impersonate_args() + [
+        "--sleep-requests", "1",
+        "-f", "mp4/best",
+        "-o", os.path.join(work, "video.%(ext)s"),
+    ]
+    for label, extra in _routes():
+        if _try(base + extra + [url]) == 0:
+            videos = [f for f in glob.glob(os.path.join(work, "video.*"))
+                      if not f.endswith((".srt", ".vtt"))]
+            if videos:
+                return videos[0]
         for f in glob.glob(os.path.join(work, "video.*")):
+            if f.endswith((".srt", ".vtt")):
+                continue
             try:
                 os.remove(f)
             except OSError:
                 pass
         print(f"The {label} route did not work - trying the next one...")
     sys.exit("The download failed - the site blocked every route. "
-             "Export your YouTube cookies to a cookies.txt file (see the AI Tools help) and try again, "
+             "Export your YouTube cookies to a cookies.txt file and try again, "
              "or use a direct video file link.")
+
+
+def download_subtitles(url, work, sub_langs):
+    """Download just the subtitle file. YouTube rate-limits subtitle
+    requests (HTTP 429), so retry all routes a few times with pauses."""
+    base = ytdlp_cmd() + _impersonate_args() + [
+        "--sleep-requests", "1",
+        "--skip-download",
+        "--write-subs", "--write-auto-subs",
+        "--sub-langs", sub_langs,
+        "--sub-format", "srt/vtt/best",
+        "--convert-subs", "srt",
+        "-o", os.path.join(work, "video.%(ext)s"),
+    ]
+    for round_no in range(3):
+        for label, extra in _routes():
+            _try(base + extra + [url])
+            if glob.glob(os.path.join(work, "*.srt")):
+                return
+        if round_no < 2:
+            print("Subtitle download was rate-limited - waiting 20 seconds, then trying again...")
+            progress("downloading", "subtitle rate-limited, retrying")
+            time.sleep(20)
+    sys.exit("YouTube rate-limited the subtitle download (HTTP 429). "
+             "Wait about 10 minutes and press Start again.")
 
 
 def parse_srt(path):
@@ -180,7 +221,9 @@ def run_pipeline():
     # ---- 1. Download video + catch Chinese subtitles -------------------
     progress("downloading")
     sub_langs = "en,en-US,en-GB,en-orig,en.*" if args.lang == "en" else "zh-Hans,zh-Hant,zh,zh-CN,zh-TW"
-    video = download_video(args.url, work, sub_langs)
+    video = download_video(args.url, work)
+    if not args.srt:
+        download_subtitles(args.url, work, sub_langs)
 
     srt_path = args.srt
     if not srt_path:

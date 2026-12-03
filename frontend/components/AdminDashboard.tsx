@@ -646,7 +646,7 @@ export default function AdminDashboard() {
                 {job.log && <pre className="job-log">{job.log}</pre>}
               </div>
             )}
-            <p className="meta">First time only, the Mac needs the tools installed in Terminal: <code>pip3 install yt-dlp deep-translator voxcpm soundfile numpy</code> and <code>brew install ffmpeg</code>. The voice step is slow on a Mac without a graphics card, and Khmer is not in VoxCPM2's official language list, so the voice may not sound perfect - the translated subtitles are exact.</p>
+            <p className="meta">First time only, the Mac needs the tools installed in Terminal: <code>pip3 install yt-dlp deep-translator voxcpm soundfile numpy curl-cffi</code> and <code>brew install ffmpeg</code>. The voice step is slow on a Mac without a graphics card, and Khmer is not in VoxCPM2's official language list, so the voice may not sound perfect - the translated subtitles are exact.</p>
           </div>
 
           <div className="tool-card">
