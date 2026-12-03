@@ -838,22 +838,58 @@ def run_pipeline():
 
 def make_ducked_background(trailer, cues, work):
     """Build the background track: the video's own sound with the
-    original VOICES ducked out under every subtitle line, so the
-    music and effects stay but the chatter is replaced by the Khmer
-    voice. Streams the audio in 10-second blocks (flat memory at any
-    video length). Returns the bg wav path, or None on any failure -
+    original VOICES removed, so the music and effects stay but every
+    line of chatter is replaced by the Khmer voice. Two layers:
+    (1) a vocal cut - dialogue is mixed in the center of a stereo
+    track, so subtracting the channels cancels the voices while the
+    wide music survives; skipped when the source is near-mono (the
+    cut would kill the music too, detected by an RMS probe);
+    (2) ducking - the background also drops to near zero around
+    every subtitle line (padded, to catch speech the subtitles
+    start late or end early), which covers reverb tails the cut
+    leaves behind. Streams in 10-second blocks (flat memory at any
+    video length). Returns the bg wav path, or None on failure -
     the caller then falls back to the Khmer voice alone."""
     import numpy as np
     import soundfile as sf
 
-    LOW = 0.08    # background level while a Khmer line is speaking
-    RAMP = 0.3    # seconds to fade down / up around each line
+    LOW = 0.03    # background level while a Khmer line is speaking
+    RAMP = 0.25   # seconds to fade down / up around each line
+    PAD = 0.4     # extra duck time before and after each line
     src = os.path.join(work, "bg_src.wav")
     out = os.path.join(work, "bg_ducked.wav")
     run([FFMPEG, "-y", "-i", trailer, "-vn", "-ac", "2", "-ar", "48000", src])
-    intervals = sorted((float(c["start"]), float(c["end"])) for c in cues)
+
+    def rms_of(path):
+        total, count = 0.0, 0
+        with sf.SoundFile(path) as f:
+            while True:
+                block = f.read(48000 * 10, dtype="float32")
+                if len(block) == 0:
+                    break
+                total += float((block.astype(np.float64) ** 2).sum())
+                count += block.size
+        return (total / max(count, 1)) ** 0.5
+
+    bed = src
+    karaoke = os.path.join(work, "bg_novoice.wav")
+    try:
+        run([FFMPEG, "-y", "-i", src, "-af",
+             "pan=stereo|c0=c0-c1|c1=c0-c1", karaoke])
+        src_rms = rms_of(src)
+        if src_rms > 0 and rms_of(karaoke) >= 0.25 * src_rms:
+            bed = karaoke
+            print("Background: original voices cut out, music kept.")
+        else:
+            print("Background: sound is near-mono, vocal cut skipped "
+                  "(ducking only).")
+    except Exception as e:
+        print("Vocal cut failed, ducking the original sound:", e)
+
+    intervals = sorted((max(0.0, float(c["start"]) - PAD),
+                        float(c["end"]) + PAD) for c in cues)
     block_frames = 48000 * 10
-    with sf.SoundFile(src) as fin, sf.SoundFile(
+    with sf.SoundFile(bed) as fin, sf.SoundFile(
             out, "w", samplerate=fin.samplerate, channels=fin.channels,
             subtype="PCM_16") as fout:
         pos = 0
