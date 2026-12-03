@@ -316,4 +316,122 @@ class AdminController extends Controller
 
         return response()->json(['cues' => $cues, 'srt' => $srt]);
     }
+
+    /** POST /api/admin/dub-jobs  { url, movie_id, seconds }
+     *  ONE PROCESS: starts the Khmer dub pipeline in the background
+     *  (download video + catch Chinese subtitles -> translate to Khmer
+     *  -> VoxCPM2 voice -> mix trailer). Poll dubJob() for progress. */
+    public function startDubJob(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'url' => ['required', 'url'],
+            'movie_id' => ['required', 'exists:movies,id'],
+            'seconds' => ['nullable', 'integer', 'in:60,90,120'],
+        ]);
+
+        $script = null;
+        foreach ([
+            env('DUB_TOOL_PATH'),
+            base_path('../../movie-app-nextjs-laravel/tools/khmer-dub/dub.py'),
+            base_path('tools/khmer-dub/dub.py'),
+        ] as $candidate) {
+            if ($candidate && is_file($candidate)) {
+                $script = $candidate;
+                break;
+            }
+        }
+        if (!$script) {
+            return response()->json(['message' => 'The dub tool (tools/khmer-dub/dub.py) was not found on this computer.'], 422);
+        }
+
+        $python = 'python3';
+        foreach (['/opt/homebrew/bin/python3', '/usr/local/bin/python3', '/usr/bin/python3'] as $candidate) {
+            if (is_executable($candidate)) {
+                $python = $candidate;
+                break;
+            }
+        }
+
+        $id = Str::random(12);
+        $dir = storage_path('app/dub-jobs/' . $id);
+        @mkdir($dir, 0777, true);
+        file_put_contents($dir . '/job.json', json_encode([
+            'id' => $id,
+            'movie_id' => (int) $data['movie_id'],
+            'url' => $data['url'],
+            'seconds' => (int) ($data['seconds'] ?? 90),
+            'attached' => false,
+        ]));
+
+        $cmd = sprintf(
+            'cd %s && nohup %s %s --url %s --seconds %d --out %s --progress %s > %s 2>&1 &',
+            escapeshellarg($dir),
+            escapeshellarg($python),
+            escapeshellarg($script),
+            escapeshellarg($data['url']),
+            (int) ($data['seconds'] ?? 90),
+            escapeshellarg($dir . '/trailer_khmer.mp4'),
+            escapeshellarg($dir . '/progress.json'),
+            escapeshellarg($dir . '/log.txt')
+        );
+        exec($cmd);
+
+        return response()->json(['id' => $id, 'status' => 'running', 'step' => 'starting']);
+    }
+
+    /** GET /api/admin/dub-jobs/{id}
+     *  Progress of a dub job. When it finishes, the trailer is attached
+     *  to the movie automatically. */
+    public function dubJob(string $id): JsonResponse
+    {
+        if (!preg_match('/^[A-Za-z0-9]+$/', $id)) {
+            return response()->json(['message' => 'Bad job id.'], 404);
+        }
+        $dir = storage_path('app/dub-jobs/' . $id);
+        $jobFile = $dir . '/job.json';
+        if (!is_file($jobFile)) {
+            return response()->json(['message' => 'Job not found.'], 404);
+        }
+        $job = json_decode((string) file_get_contents($jobFile), true) ?: [];
+        $progress = is_file($dir . '/progress.json')
+            ? (json_decode((string) file_get_contents($dir . '/progress.json'), true) ?: [])
+            : [];
+        $step = $progress['step'] ?? 'starting';
+        $status = $step === 'done' ? 'done' : ($step === 'error' ? 'error' : 'running');
+
+        $log = '';
+        if (is_file($dir . '/log.txt')) {
+            $lines = file($dir . '/log.txt', FILE_IGNORE_NEW_LINES) ?: [];
+            $log = implode("\n", array_slice($lines, -20));
+        }
+
+        $videoUrl = null;
+        if ($status === 'done' && empty($job['attached'])) {
+            $file = $dir . '/trailer_khmer.mp4';
+            if (is_file($file)) {
+                $relative = 'videos/dubbed-' . $id . '.mp4';
+                Storage::disk('public')->put($relative, (string) file_get_contents($file));
+                $movie = Movie::find($job['movie_id'] ?? 0);
+                if ($movie) {
+                    $movie->video_url = url('/storage/' . $relative);
+                    $movie->save();
+                    $videoUrl = $movie->video_url;
+                }
+                $job['attached'] = true;
+                file_put_contents($jobFile, json_encode($job));
+            }
+        } elseif ($status === 'done') {
+            $movie = Movie::find($job['movie_id'] ?? 0);
+            $videoUrl = $movie?->video_url;
+        }
+
+        return response()->json([
+            'id' => $id,
+            'status' => $status,
+            'step' => $step,
+            'detail' => $progress['detail'] ?? '',
+            'log' => $log,
+            'video_url' => $videoUrl,
+        ]);
+    }
 }

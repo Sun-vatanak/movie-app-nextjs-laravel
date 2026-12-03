@@ -1030,3 +1030,14 @@ button.side-link { width: 100%; text-align: left; background: none; border: 0; c
 .srt-preview { margin-top: 12px; display: grid; gap: 6px; font-size: 13.5px; }
 .srt-preview p { margin: 0; }
 .srt-preview span { color: var(--muted); margin-right: 8px; font-size: 12px; }
+
+/* ---------- Dub job progress ---------- */
+.job-status { margin-top: 12px; }
+.job-step { font-weight: 600; margin: 0 0 8px; }
+.job-video { width: 100%; max-width: 560px; border-radius: 12px; display: block; margin-bottom: 10px; }
+.job-log {
+  background: #0b1a26; color: #a7f3d0; border-radius: 10px;
+  padding: 10px 12px; font-size: 12px; line-height: 1.5;
+  white-space: pre-wrap; word-break: break-word;
+  max-height: 220px; overflow-y: auto; margin: 0;
+}

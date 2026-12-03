@@ -177,3 +177,42 @@ export async function translateAdminSrt(
   if (!res.ok) throw new Error(data.message || "Translation failed.");
   return data;
 }
+
+export interface DubJob {
+  id: string;
+  status: "running" | "done" | "error";
+  step: string;
+  detail?: string;
+  log?: string;
+  video_url?: string | null;
+}
+
+/** Start the one-process Khmer dub (download -> translate -> voice ->
+ *  mix -> attach). Runs in the background; poll fetchDubJob. */
+export async function startDubJob(
+  url: string,
+  movieId: number,
+  seconds: number
+): Promise<DubJob> {
+  const res = await fetch(`${API_URL}/admin/dub-jobs`, {
+    method: "POST",
+    headers: {
+      ...authHeaders(),
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({ url, movie_id: movieId, seconds }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "Could not start the dub job.");
+  return data;
+}
+
+export async function fetchDubJob(id: string): Promise<DubJob> {
+  const res = await fetch(`${API_URL}/admin/dub-jobs/${id}`, {
+    headers: authHeaders(),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "Could not read the job status.");
+  return data;
+}

@@ -13,13 +13,15 @@ import {
   fetchAdminMovies,
   fetchAdminUsers,
   renameAdminGenre,
-  importAdminVideo,
+  fetchDubJob,
+  startDubJob,
   saveAdminMovie,
   translateAdminSrt,
   updateAdminUserRole,
   type AdminCategory,
   type AdminMovie,
   type AdminUser,
+  type DubJob,
   type SrtCue,
 } from "@/lib/admin";
 
@@ -29,6 +31,17 @@ interface Stats {
   active_subscriptions: number;
   revenue: number;
 }
+
+const STEP_LABELS: Record<string, string> = {
+  starting: "Starting…",
+  downloading: "Downloading the video and catching the Chinese subtitles…",
+  cutting: "Cutting the trailer…",
+  translating: "Translating the subtitles to Khmer…",
+  speaking: "VoxCPM2 is speaking the Khmer lines (the slow part)…",
+  mixing: "Mixing the voice into the trailer…",
+  done: "Done! The trailer is attached to the movie.",
+  error: "Stopped with an error - see the log below.",
+};
 
 type Tab = "dashboard" | "movies" | "upload" | "categories" | "users" | "tools";
 
@@ -65,19 +78,17 @@ export default function AdminDashboard() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-  // ----- AI Tools tab -----
-  const [importUrl, setImportUrl] = useState("");
-  const [importMovieId, setImportMovieId] = useState("");
-  const [importBusy, setImportBusy] = useState(false);
-  const [importMsg, setImportMsg] = useState("");
+  // ----- AI Tools tab: one-process Khmer dub -----
+  const [pipeUrl, setPipeUrl] = useState("");
+  const [pipeMovieId, setPipeMovieId] = useState("");
+  const [pipeSeconds, setPipeSeconds] = useState("90");
+  const [pipeError, setPipeError] = useState("");
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [job, setJob] = useState<DubJob | null>(null);
   const [srtFile, setSrtFile] = useState<File | null>(null);
   const [srtBusy, setSrtBusy] = useState(false);
   const [srtError, setSrtError] = useState("");
   const [srtResult, setSrtResult] = useState<{ cues: SrtCue[]; srt: string } | null>(null);
-  const [dubMovieId, setDubMovieId] = useState("");
-  const [dubFile, setDubFile] = useState<File | null>(null);
-  const [dubBusy, setDubBusy] = useState(false);
-  const [dubMsg, setDubMsg] = useState("");
 
   async function loadAll() {
     const [s, m, u, c] = await Promise.all([
@@ -90,21 +101,6 @@ export default function AdminDashboard() {
     setMovies(m);
     setUsers(u);
     setCategories(c);
-  }
-
-  async function onImportVideo() {
-    setImportBusy(true);
-    setImportMsg("");
-    try {
-      const res = await importAdminVideo(importUrl.trim(), Number(importMovieId));
-      setImportMsg(res.message);
-      setImportUrl("");
-      await loadAll();
-    } catch (e) {
-      setImportMsg(e instanceof Error ? e.message : "The download failed.");
-    } finally {
-      setImportBusy(false);
-    }
   }
 
   async function onTranslateSrt() {
@@ -131,23 +127,43 @@ export default function AdminDashboard() {
     URL.revokeObjectURL(a.href);
   }
 
-  async function onAttachTrailer() {
-    if (!dubFile || !dubMovieId) return;
-    setDubBusy(true);
-    setDubMsg("");
+  async function onStartDub() {
+    setPipeError("");
+    setJob(null);
     try {
-      const formData = new FormData();
-      formData.append("video", dubFile);
-      await saveAdminMovie(formData, Number(dubMovieId));
-      setDubMsg("Trailer attached - it is now the movie's video.");
-      setDubFile(null);
-      await loadAll();
+      const j = await startDubJob(pipeUrl.trim(), Number(pipeMovieId), Number(pipeSeconds));
+      setJob(j);
+      setJobId(j.id);
     } catch (e) {
-      setDubMsg(e instanceof Error ? e.message : "Attaching the trailer failed.");
-    } finally {
-      setDubBusy(false);
+      setPipeError(e instanceof Error ? e.message : "Could not start the dub job.");
     }
   }
+
+  // Poll the running dub job until it finishes.
+  useEffect(() => {
+    if (!jobId) return;
+    let stop = false;
+    let timer = 0;
+    const tick = async () => {
+      try {
+        const j = await fetchDubJob(jobId);
+        if (stop) return;
+        setJob(j);
+        if (j.status === "running") {
+          timer = window.setTimeout(tick, 4000);
+        } else if (j.status === "done") {
+          loadAll().catch(() => {});
+        }
+      } catch {
+        if (!stop) timer = window.setTimeout(tick, 6000);
+      }
+    };
+    timer = window.setTimeout(tick, 1500);
+    return () => {
+      stop = true;
+      window.clearTimeout(timer);
+    };
+  }, [jobId]);
 
   useEffect(() => {
     const user = getSavedUser();
@@ -590,22 +606,37 @@ export default function AdminDashboard() {
           <div className="box-head"><h2>AI Tools</h2></div>
 
           <div className="tool-card">
-            <h3>1 · Download a video from another website</h3>
-            <p className="meta">Paste a direct video file link (mp4, webm, mov). The app downloads it and attaches it to the movie you choose - please only download videos you have the right to use. For YouTube and other video pages, use tool 3 below.</p>
+            <h3>Khmer Dub - one process 🎙️</h3>
+            <p className="meta">Paste a video link, choose the movie, press Start. One process does everything: download the video, catch the Chinese subtitles, translate them to Khmer, let VoxCPM2 speak them, mix the voice into a trailer, and attach it to the movie. Only download videos you have the right to use.</p>
             <div className="tool-row">
-              <input type="text" placeholder="https://example.com/movie.mp4" value={importUrl} onChange={(e) => setImportUrl(e.target.value)} aria-label="Video URL" />
-              <select value={importMovieId} onChange={(e) => setImportMovieId(e.target.value)} aria-label="Movie">
+              <input type="text" placeholder="Video page or file link (YouTube, Bilibili, mp4...)" value={pipeUrl} onChange={(e) => setPipeUrl(e.target.value)} aria-label="Video link" />
+              <select value={pipeMovieId} onChange={(e) => setPipeMovieId(e.target.value)} aria-label="Movie">
                 <option value="">Choose a movie…</option>
                 {movies.map((m) => (<option key={m.id} value={m.id}>{m.title}</option>))}
               </select>
-              <button className="primary-btn" disabled={importBusy || !importUrl.trim() || !importMovieId} onClick={onImportVideo}>{importBusy ? "Downloading…" : "Download & attach"}</button>
+              <select value={pipeSeconds} onChange={(e) => setPipeSeconds(e.target.value)} aria-label="Trailer length">
+                <option value="60">Trailer: 60 seconds</option>
+                <option value="90">Trailer: 90 seconds</option>
+                <option value="120">Trailer: 120 seconds</option>
+              </select>
+              <button className="primary-btn" disabled={!pipeUrl.trim() || !pipeMovieId || job?.status === "running"} onClick={onStartDub}>{job?.status === "running" ? "Working…" : "Start - make Khmer trailer"}</button>
             </div>
-            {importMsg && <p className="meta">{importMsg}</p>}
+            {pipeError && <p className="form-error">{pipeError}</p>}
+            {job && (
+              <div className="job-status">
+                <p className="job-step">{STEP_LABELS[job.step] ?? job.step}{job.detail ? ` (${job.detail})` : ""}</p>
+                {job.status === "done" && job.video_url && (
+                  <video className="job-video" src={job.video_url} controls preload="metadata" />
+                )}
+                {job.log && <pre className="job-log">{job.log}</pre>}
+              </div>
+            )}
+            <p className="meta">First time only, the Mac needs the tools installed in Terminal: <code>pip3 install yt-dlp deep-translator voxcpm soundfile numpy</code> and <code>brew install ffmpeg</code>. The voice step is slow on a Mac without a graphics card, and Khmer is not in VoxCPM2's official language list, so the voice may not sound perfect - the translated subtitles are exact.</p>
           </div>
 
           <div className="tool-card">
-            <h3>2 · Translate a Chinese subtitle to Khmer</h3>
-            <p className="meta">Upload the original Chinese subtitle (.srt). Every line is translated to Khmer with the same timings, ready for the voice tool.</p>
+            <h3>Subtitle only - Chinese to Khmer</h3>
+            <p className="meta">If you only need the text: upload a Chinese subtitle (.srt) and download the Khmer version with the same timings.</p>
             <div className="tool-row">
               <input type="file" accept=".srt" onChange={(e) => setSrtFile(e.target.files?.[0] ?? null)} aria-label="Chinese subtitle file" />
               <button className="primary-btn" disabled={srtBusy || !srtFile} onClick={onTranslateSrt}>{srtBusy ? "Translating…" : "Translate to Khmer"}</button>
@@ -620,26 +651,6 @@ export default function AdminDashboard() {
                 {srtResult.cues.length > 12 && <p className="meta">…and {srtResult.cues.length - 12} more lines - all of them are in the downloaded file.</p>}
               </div>
             )}
-          </div>
-
-          <div className="tool-card">
-            <h3>3 · Khmer voice trailer (VoxCPM2)</h3>
-            <p className="meta">The pipeline: download the video and catch its original Chinese subtitles, translate them to Khmer, let VoxCPM2 speak them like a human, then mix the voices into a trailer. The voice step runs on your Mac with the free VoxCPM2 model (a graphics card is best; a plain Mac works but is slow).</p>
-            <ol className="tool-steps">
-              <li>One time only, in Terminal: <code>pip3 install yt-dlp deep-translator voxcpm soundfile numpy</code> and <code>brew install ffmpeg</code> if you don't have it.</li>
-              <li>Run: <code>python3 tools/khmer-dub/dub.py --url "THE VIDEO PAGE OR FILE LINK"</code></li>
-              <li>Upload the finished <code>trailer_khmer.mp4</code> here and attach it to the movie:</li>
-            </ol>
-            <div className="tool-row">
-              <select value={dubMovieId} onChange={(e) => setDubMovieId(e.target.value)} aria-label="Movie for the trailer">
-                <option value="">Choose a movie…</option>
-                {movies.map((m) => (<option key={m.id} value={m.id}>{m.title}</option>))}
-              </select>
-              <input type="file" accept="video/*" onChange={(e) => setDubFile(e.target.files?.[0] ?? null)} aria-label="Finished Khmer trailer" />
-              <button className="primary-btn" disabled={dubBusy || !dubFile || !dubMovieId} onClick={onAttachTrailer}>{dubBusy ? "Attaching…" : "Attach trailer"}</button>
-            </div>
-            {dubMsg && <p className="meta">{dubMsg}</p>}
-            <p className="meta">Honest note: VoxCPM2 speaks 30 languages, and Khmer is not in its official list - the voice may not sound perfect. The translated Khmer subtitle from tool 2 is always exact.</p>
           </div>
         </section>
       )}

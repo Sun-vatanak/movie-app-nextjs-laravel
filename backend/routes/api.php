@@ -36,6 +36,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/categories', [AdminController::class, 'storeCategory']);
         Route::delete('/categories/{category}', [AdminController::class, 'destroyCategory']);
         Route::post('/import-video', [AdminController::class, 'importVideo']);
+        Route::post('/dub-jobs', [AdminController::class, 'startDubJob']);
+        Route::get('/dub-jobs/{id}', [AdminController::class, 'dubJob']);
         Route::post('/translate-srt', [AdminController::class, 'translateSrt']);
         Route::post('/movies', [AdminController::class, 'storeMovie']);
         // POST with _method=PUT is used for edits because browsers cannot

@@ -31,6 +31,7 @@ Notes:
 
 import argparse
 import glob
+import json
 import os
 import re
 import subprocess
@@ -38,6 +39,19 @@ import sys
 import tempfile
 
 SAMPLE_RATE = 48000  # VoxCPM2 output rate
+
+
+PROGRESS_FILE = None
+
+
+def progress(step, detail=""):
+    if not PROGRESS_FILE:
+        return
+    try:
+        with open(PROGRESS_FILE, "w", encoding="utf-8") as f:
+            json.dump({"step": step, "detail": str(detail)}, f)
+    except Exception:
+        pass
 
 
 def run(cmd, **kw):
@@ -65,19 +79,24 @@ def parse_srt(path):
     return cues
 
 
-def main():
+def run_pipeline():
     ap = argparse.ArgumentParser(description="Make a Khmer-voiced trailer.")
     ap.add_argument("--url", required=True, help="Video page (YouTube, Bilibili, ...) or a direct video file link")
     ap.add_argument("--srt", default=None, help="Chinese subtitle .srt file (skip if the site provides subtitles)")
     ap.add_argument("--seconds", type=int, default=90, help="Trailer length in seconds (default 90)")
     ap.add_argument("--out", default="trailer_khmer.mp4", help="Output file (default trailer_khmer.mp4)")
     ap.add_argument("--replace-audio", action="store_true", help="Replace the original audio instead of mixing it quietly underneath")
+    ap.add_argument("--progress", default=None, help="Write JSON progress to this file (used by the admin panel)")
     args = ap.parse_args()
+
+    global PROGRESS_FILE
+    PROGRESS_FILE = args.progress
 
     work = tempfile.mkdtemp(prefix="khmer-dub-")
     print("Working in", work)
 
     # ---- 1. Download video + catch Chinese subtitles -------------------
+    progress("downloading")
     run([
         "yt-dlp",
         "-f", "mp4/best",
@@ -105,6 +124,7 @@ def main():
 
     # ---- Cut the trailer ----------------------------------------------
     trailer = os.path.join(work, "trailer_src.mp4")
+    progress("cutting")
     run(["ffmpeg", "-y", "-i", video, "-t", str(args.seconds),
          "-c:v", "libx264", "-c:a", "aac", trailer])
 
@@ -122,6 +142,7 @@ def main():
         except Exception:
             cue["km"] = cue["text"]
         print(f"[{i}/{len(cues)}] {cue['text']}  ->  {cue['km']}")
+        progress("translating", f"{i}/{len(cues)}")
 
     # Save the Khmer subtitle next to the output, for the admin tab.
     khmer_srt = os.path.splitext(args.out)[0] + "_khmer.srt"
@@ -138,6 +159,7 @@ def main():
     import soundfile as sf
     from voxcpm import VoxCPM
 
+    progress("speaking", "loading the voice model")
     print("Loading VoxCPM2 (first run downloads the model)...")
     model = VoxCPM.from_pretrained("openbmb/VoxCPM2", load_denoiser=False)
 
@@ -152,11 +174,13 @@ def main():
         clip = wav[:room] if len(wav) > room else wav
         track[start:start + len(clip)] += clip
         print(f"[{i}/{len(cues)}] voice at {cue['start']:.1f}s")
+        progress("speaking", f"{i}/{len(cues)}")
 
     dub_wav = os.path.join(work, "dub.wav")
     sf.write(dub_wav, track, SAMPLE_RATE)
 
     # ---- 4. Mix into the trailer ---------------------------------------
+    progress("mixing")
     if args.replace_audio:
         run(["ffmpeg", "-y", "-i", trailer, "-i", dub_wav,
              "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-shortest", args.out])
@@ -165,6 +189,20 @@ def main():
              "-filter_complex", "[0:a]volume=0.12[bg];[bg][1:a]amix=inputs=2:duration=first[a]",
              "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-shortest", args.out])
     print("Done:", args.out)
+    progress("done", os.path.abspath(args.out))
+
+
+def main():
+    try:
+        run_pipeline()
+    except SystemExit as e:
+        if e.code not in (0, None):
+            progress("error", e.code)
+        raise
+    except Exception as e:
+        progress("error", str(e))
+        print("ERROR:", e)
+        sys.exit(1)
 
 
 if __name__ == "__main__":
