@@ -405,7 +405,19 @@ class AdminController extends Controller
             ($data['lang'] ?? 'zh') === 'en' ? ' --lang en' : '',
             escapeshellarg($dir . '/log.txt')
         );
-        exec($cmd);
+        // Launch fully detached with every descriptor pointed at a file.
+        // (exec() can hang the request here: the background process may
+        // inherit the request's pipes and PHP waits for them to close -
+        // the browser then reports a misleading "CORS / Failed to fetch"
+        // even though the job started fine.)
+        $proc = proc_open($cmd, [
+            0 => ['file', '/dev/null', 'r'],
+            1 => ['file', $dir . '/log.txt', 'a'],
+            2 => ['file', $dir . '/log.txt', 'a'],
+        ], $pipes);
+        if (is_resource($proc)) {
+            proc_close($proc);
+        }
 
         return response()->json(['id' => $id, 'status' => 'running', 'step' => 'starting']);
     }
