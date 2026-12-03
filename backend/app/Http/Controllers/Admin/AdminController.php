@@ -93,4 +93,48 @@ class AdminController extends Controller
         $movie->delete();
         return response()->json(['message' => 'Movie deleted']);
     }
+
+    /** PATCH /api/admin/users/{user}/role  { role: "user" | "admin" } */
+    public function updateUserRole(Request $request, User $user): JsonResponse
+    {
+        $data = $request->validate([
+            'role' => ['required', 'in:user,admin'],
+        ]);
+
+        if ($user->id === $request->user()->id && $data['role'] !== 'admin') {
+            abort(422, 'You cannot remove your own admin role.');
+        }
+
+        $user->update(['role' => $data['role']]);
+
+        return response()->json($user->load('activeSubscription.plan'));
+    }
+
+    /** DELETE /api/admin/users/{user} */
+    public function destroyUser(Request $request, User $user): JsonResponse
+    {
+        if ($user->id === $request->user()->id) {
+            abort(422, 'You cannot delete your own account.');
+        }
+
+        $user->tokens()->delete();
+        $user->payments()->delete();
+        $user->subscriptions()->delete();
+        $user->delete();
+
+        return response()->json(['message' => 'User deleted']);
+    }
+
+    /** POST /api/admin/genres/rename  { from, to } — renames a category on every movie in it */
+    public function renameGenre(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'from' => ['required', 'string', 'max:100'],
+            'to' => ['required', 'string', 'max:100'],
+        ]);
+
+        $count = Movie::where('genre', $data['from'])->update(['genre' => $data['to']]);
+
+        return response()->json(['updated' => $count, 'genre' => $data['to']]);
+    }
 }

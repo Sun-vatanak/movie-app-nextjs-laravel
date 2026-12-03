@@ -50,3 +50,52 @@ export async function deleteAdminMovie(movieId: number) {
   });
   if (!res.ok) throw new Error("Deleting the movie failed.");
 }
+
+export interface AdminUser {
+  id: number;
+  name: string;
+  email: string;
+  role: string;
+  avatar_url?: string | null;
+  created_at: string;
+  active_subscription?: { plan?: { name: string } | null } | null;
+}
+
+export async function fetchAdminUsers(): Promise<AdminUser[]> {
+  const res = await fetch(`${API_URL}/admin/users`, {
+    headers: authHeaders(),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error("Could not load users.");
+  return res.json();
+}
+
+export async function updateAdminUserRole(userId: number, role: string) {
+  const res = await fetch(`${API_URL}/admin/users/${userId}/role`, {
+    method: "PATCH",
+    headers: { ...authHeaders(), "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ role }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "Changing the role failed.");
+}
+
+export async function deleteAdminUser(userId: number) {
+  const res = await fetch(`${API_URL}/admin/users/${userId}`, {
+    method: "DELETE",
+    headers: { ...authHeaders(), Accept: "application/json" },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "Deleting the user failed.");
+}
+
+export async function renameAdminGenre(from: string, to: string): Promise<{ updated: number; genre: string }> {
+  const res = await fetch(`${API_URL}/admin/genres/rename`, {
+    method: "POST",
+    headers: { ...authHeaders(), "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ from, to }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "Renaming the category failed.");
+  return data;
+}

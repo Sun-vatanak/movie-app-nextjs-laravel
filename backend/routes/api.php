@@ -29,6 +29,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::middleware('admin')->prefix('admin')->group(function () {
         Route::get('/stats', [AdminController::class, 'stats']);
         Route::get('/users', [AdminController::class, 'users']);
+        Route::patch('/users/{user}/role', [AdminController::class, 'updateUserRole']);
+        Route::delete('/users/{user}', [AdminController::class, 'destroyUser']);
+        Route::post('/genres/rename', [AdminController::class, 'renameGenre']);
         Route::post('/movies', [AdminController::class, 'storeMovie']);
         // POST with _method=PUT is used for edits because browsers cannot
         // send files with a real PUT request; plain PUT also works.

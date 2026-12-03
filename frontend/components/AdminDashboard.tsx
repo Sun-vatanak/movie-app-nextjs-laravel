@@ -6,9 +6,14 @@ import DashShell from "@/components/DashShell";
 import { StarIcon } from "@/components/icons";
 import {
   deleteAdminMovie,
+  deleteAdminUser,
   fetchAdminMovies,
+  fetchAdminUsers,
+  renameAdminGenre,
   saveAdminMovie,
+  updateAdminUserRole,
   type AdminMovie,
+  type AdminUser,
 } from "@/lib/admin";
 
 interface Stats {
@@ -17,6 +22,8 @@ interface Stats {
   active_subscriptions: number;
   revenue: number;
 }
+
+type Tab = "dashboard" | "movies" | "upload" | "categories" | "users";
 
 const emptyForm = {
   title: "",
@@ -33,22 +40,30 @@ const emptyForm = {
 export default function AdminDashboard() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [adminUser, setAdminUser] = useState<AuthUser | null>(null);
+  const [tab, setTab] = useState<Tab>("dashboard");
   const [stats, setStats] = useState<Stats | null>(null);
   const [movies, setMovies] = useState<AdminMovie[]>([]);
+  const [users, setUsers] = useState<AdminUser[]>([]);
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [posterFile, setPosterFile] = useState<File | null>(null);
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [preview, setPreview] = useState("");
+  const [renames, setRenames] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   async function loadAll() {
-    const [s, m] = await Promise.all([fetchAdminStats(), fetchAdminMovies()]);
+    const [s, m, u] = await Promise.all([
+      fetchAdminStats(),
+      fetchAdminMovies(),
+      fetchAdminUsers().catch(() => [] as AdminUser[]),
+    ]);
     setStats(s);
     setMovies(m);
+    setUsers(u);
   }
 
   useEffect(() => {
@@ -88,6 +103,7 @@ export default function AdminDashboard() {
     setVideoFile(null);
     setPreview(movie.poster_url);
     setNotice("");
+    setTab("upload");
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -114,6 +130,7 @@ export default function AdminDashboard() {
       setNotice(editingId ? `Updated "${saved.title}".` : `Added "${saved.title}".`);
       resetForm();
       await loadAll();
+      setTab("movies");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Saving failed.");
     } finally {
@@ -133,6 +150,50 @@ export default function AdminDashboard() {
     }
   }
 
+  async function onRoleChange(user: AdminUser, role: string) {
+    setError("");
+    setNotice("");
+    try {
+      await updateAdminUserRole(user.id, role);
+      setNotice(`${user.name} is now ${role === "admin" ? "an admin" : "a user"}.`);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Changing the role failed.");
+    }
+  }
+
+  async function onDeleteUser(user: AdminUser) {
+    if (!window.confirm(`Delete user "${user.name}" (${user.email})? This cannot be undone.`)) return;
+    setError("");
+    setNotice("");
+    try {
+      await deleteAdminUser(user.id);
+      setNotice(`Deleted user "${user.name}".`);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Deleting the user failed.");
+    }
+  }
+
+  async function onRenameGenre(from: string) {
+    const to = (renames[from] ?? from).trim();
+    if (!to || to === from) return;
+    setError("");
+    setNotice("");
+    try {
+      const result = await renameAdminGenre(from, to);
+      setNotice(`Category "${from}" renamed to "${result.genre}" (${result.updated} movies updated).`);
+      setRenames((r) => {
+        const next = { ...r };
+        delete next[from];
+        return next;
+      });
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Renaming the category failed.");
+    }
+  }
+
   if (!isAdmin) {
     return (
       <main className="page">
@@ -142,93 +203,264 @@ export default function AdminDashboard() {
     );
   }
 
+  // Derived report data
+  const genreMap = new Map<string, { count: number; ratingSum: number }>();
+  movies.forEach((m) => {
+    const g = genreMap.get(m.genre) ?? { count: 0, ratingSum: 0 };
+    g.count += 1;
+    g.ratingSum += Number(m.rating);
+    genreMap.set(m.genre, g);
+  });
+  const genreStats = Array.from(genreMap.entries())
+    .map(([name, g]) => ({ name, count: g.count, avg: g.ratingSum / g.count }))
+    .sort((a, b) => b.count - a.count);
+  const maxGenreCount = genreStats[0]?.count ?? 1;
+  const topRated = [...movies].sort((a, b) => Number(b.rating) - Number(a.rating)).slice(0, 5);
+  const newestUsers = users.slice(0, 5);
+
+  const tabs: { id: Tab; label: string }[] = [
+    { id: "dashboard", label: "Dashboard" },
+    { id: "movies", label: `Movies (${movies.length})` },
+    { id: "upload", label: editingId ? "Edit Movie" : "Upload Movie" },
+    { id: "categories", label: `Categories (${genreStats.length})` },
+    { id: "users", label: `Users (${users.length})` },
+  ];
+
   return (
     <DashShell active="admin" user={adminUser}>
       <section className="box section">
         <div className="box-head"><h2>Admin Dashboard</h2></div>
-        <p className="meta">Manage movies, uploads and see how Movieflix is doing.</p>
+        <p className="meta">Manage movies, categories and users — and see how Movieflix is doing.</p>
       </section>
 
-      {stats && (
-        <section className="stats">
-          <div className="stat"><strong>{stats.users}</strong><span>Users</span></div>
-          <div className="stat"><strong>{stats.movies}</strong><span>Movies</span></div>
-          <div className="stat"><strong>{stats.active_subscriptions}</strong><span>Active subscriptions</span></div>
-          <div className="stat"><strong>${stats.revenue.toFixed(2)}</strong><span>Revenue (paid)</span></div>
-        </section>
-      )}
-
-      <section className="box section">
-      <div className="box-head"><h2>{editingId ? "Edit movie" : "Upload a movie"}</h2></div>
-      <form className="form movie-form form-in-box" onSubmit={onSubmit}>
-        <label>Title<input value={form.title} onChange={(e) => set("title", e.target.value)} required /></label>
-        <label>Director<input value={form.director} onChange={(e) => set("director", e.target.value)} required /></label>
-        <label>Genre<input value={form.genre} onChange={(e) => set("genre", e.target.value)} required placeholder="Action, Drama…" /></label>
-        <label>Year<input type="number" min={1900} max={2100} value={form.year} onChange={(e) => set("year", e.target.value)} required /></label>
-        <label>Rating (0–10)<input type="number" step="0.1" min={0} max={10} value={form.rating} onChange={(e) => set("rating", e.target.value)} required /></label>
-        <label>Runtime (minutes)<input type="number" min={1} value={form.runtime} onChange={(e) => set("runtime", e.target.value)} required /></label>
-        <label className="wide">Description
-          <textarea value={form.description} onChange={(e) => set("description", e.target.value)} required rows={3} />
-        </label>
-        <label className="wide">Upload poster image (jpg, png, webp, max 5 MB)
-          <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => pickPoster(e.target.files?.[0] ?? null)} />
-        </label>
-        <label className="wide">…or poster image URL
-          <input type="url" value={form.poster_url} onChange={(e) => { set("poster_url", e.target.value); if (!posterFile) setPreview(e.target.value); }} placeholder="https://…" />
-        </label>
-        {preview && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img className="poster-preview" src={preview} alt="Poster preview" />
-        )}
-        <label className="wide">Upload video file (mp4, webm, mov, max 200 MB)
-          <input type="file" accept="video/mp4,video/webm,video/quicktime" onChange={(e) => setVideoFile(e.target.files?.[0] ?? null)} />
-        </label>
-        {videoFile && <p className="meta wide">Selected video: {videoFile.name} ({(videoFile.size / 1024 / 1024).toFixed(1)} MB)</p>}
-        <label className="wide">…or video URL
-          <input type="url" value={form.video_url} onChange={(e) => set("video_url", e.target.value)} placeholder="https://…/movie.mp4" />
-        </label>
-        <div className="row wide">
-          <button className="primary-btn" type="submit" disabled={busy}>
-            {busy ? "Saving…" : editingId ? "Save changes" : "Add movie"}
+      <div className="admin-tabs" role="tablist" aria-label="Admin sections">
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            role="tab"
+            aria-selected={tab === t.id}
+            className={tab === t.id ? "admin-tab admin-tab-active" : "admin-tab"}
+            onClick={() => setTab(t.id)}
+          >
+            {t.label}
           </button>
-          {editingId && <button type="button" className="close-btn" onClick={resetForm}>Cancel edit</button>}
-        </div>
-      </form>
-      </section>
+        ))}
+      </div>
 
       {notice && <p className="success" role="status">{notice}</p>}
       {error && <p className="error" role="alert">{error}</p>}
 
-      <section className="box section">
-      <div className="box-head"><h2>All movies ({movies.length})</h2></div>
-      <div className="table-wrap">
-        <table className="admin-table">
-          <thead>
-            <tr><th>Poster</th><th>Title</th><th>Genre</th><th>Year</th><th>Rating</th><th>Actions</th></tr>
-          </thead>
-          <tbody>
-            {movies.map((m) => (
-              <tr key={m.id}>
-                <td>
+      {/* ---------- Dashboard / report ---------- */}
+      {tab === "dashboard" && (
+        <>
+          {stats && (
+            <section className="stats">
+              <div className="stat"><strong>{stats.users}</strong><span>Registered users</span></div>
+              <div className="stat"><strong>{stats.movies}</strong><span>Movies</span></div>
+              <div className="stat"><strong>{stats.active_subscriptions}</strong><span>Active subscriptions</span></div>
+              <div className="stat"><strong>${stats.revenue.toFixed(2)}</strong><span>Revenue (paid)</span></div>
+            </section>
+          )}
+
+          <div className="report-grid">
+            <section className="box section">
+              <div className="box-head"><h2>Catalog by category</h2></div>
+              {genreStats.length === 0 && <p className="meta">No movies yet.</p>}
+              {genreStats.map((g) => (
+                <div className="genre-row" key={g.name}>
+                  <span>{g.name}</span>
+                  <span className="genre-bar"><i style={{ width: `${(g.count / maxGenreCount) * 100}%` }} /></span>
+                  <strong>{g.count}</strong>
+                </div>
+              ))}
+            </section>
+
+            <section className="box section">
+              <div className="box-head"><h2>Top rated movies</h2></div>
+              {topRated.map((m) => (
+                <div className="mini-row" key={m.id}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img className="thumb" src={m.poster_url} alt="" />
-                </td>
-                <td>{m.title}<br /><span className="meta">{m.director}</span></td>
-                <td>{m.genre}</td>
-                <td>{m.year}</td>
-                <td><StarIcon size={13} className="inline-icon" /> {Number(m.rating).toFixed(1)}</td>
-                <td>
-                  <div className="row">
-                    <button className="list-btn" onClick={() => startEdit(m)}>Edit</button>
-                    <button className="close-btn" onClick={() => onDelete(m)}>Delete</button>
-                  </div>
-                </td>
-              </tr>
+                  <span className="mini-title">{m.title}</span>
+                  <span className="meta"><StarIcon size={13} className="inline-icon" /> {Number(m.rating).toFixed(1)}</span>
+                </div>
+              ))}
+            </section>
+          </div>
+
+          <section className="box section">
+            <div className="box-head"><h2>Newest members</h2></div>
+            {newestUsers.length === 0 && <p className="meta">No registered users yet.</p>}
+            {newestUsers.map((u) => (
+              <div className="mini-row" key={u.id}>
+                {u.avatar_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img className="user-avatar" src={u.avatar_url} alt="" />
+                ) : (
+                  <span className="user-initial">{u.name.charAt(0).toUpperCase()}</span>
+                )}
+                <span className="mini-title">{u.name}<br /><span className="meta">{u.email}</span></span>
+                <span className="role-badge">{u.role}</span>
+              </div>
             ))}
-          </tbody>
-        </table>
-      </div>
-      </section>
+          </section>
+        </>
+      )}
+
+      {/* ---------- Upload / edit movie ---------- */}
+      {tab === "upload" && (
+        <section className="box section">
+          <div className="box-head"><h2>{editingId ? "Edit movie" : "Upload a movie"}</h2></div>
+          <form className="form movie-form form-in-box" onSubmit={onSubmit}>
+            <label>Title<input value={form.title} onChange={(e) => set("title", e.target.value)} required /></label>
+            <label>Director<input value={form.director} onChange={(e) => set("director", e.target.value)} required /></label>
+            <label>Genre<input value={form.genre} onChange={(e) => set("genre", e.target.value)} required placeholder="Action, Drama…" /></label>
+            <label>Year<input type="number" min={1900} max={2100} value={form.year} onChange={(e) => set("year", e.target.value)} required /></label>
+            <label>Rating (0–10)<input type="number" step="0.1" min={0} max={10} value={form.rating} onChange={(e) => set("rating", e.target.value)} required /></label>
+            <label>Runtime (minutes)<input type="number" min={1} value={form.runtime} onChange={(e) => set("runtime", e.target.value)} required /></label>
+            <label className="wide">Description
+              <textarea value={form.description} onChange={(e) => set("description", e.target.value)} required rows={3} />
+            </label>
+            <label className="wide">Upload poster image (jpg, png, webp, max 5 MB)
+              <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => pickPoster(e.target.files?.[0] ?? null)} />
+            </label>
+            <label className="wide">…or poster image URL
+              <input type="url" value={form.poster_url} onChange={(e) => { set("poster_url", e.target.value); if (!posterFile) setPreview(e.target.value); }} placeholder="https://…" />
+            </label>
+            {preview && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img className="poster-preview" src={preview} alt="Poster preview" />
+            )}
+            <label className="wide">Upload video file (mp4, webm, mov, max 200 MB)
+              <input type="file" accept="video/mp4,video/webm,video/quicktime" onChange={(e) => setVideoFile(e.target.files?.[0] ?? null)} />
+            </label>
+            {videoFile && <p className="meta wide">Selected video: {videoFile.name} ({(videoFile.size / 1024 / 1024).toFixed(1)} MB)</p>}
+            <label className="wide">…or video URL
+              <input type="url" value={form.video_url} onChange={(e) => set("video_url", e.target.value)} placeholder="https://…/movie.mp4" />
+            </label>
+            <div className="row wide">
+              <button className="primary-btn" type="submit" disabled={busy}>
+                {busy ? "Saving…" : editingId ? "Save changes" : "Add movie"}
+              </button>
+              {editingId && <button type="button" className="close-btn" onClick={resetForm}>Cancel edit</button>}
+            </div>
+          </form>
+        </section>
+      )}
+
+      {/* ---------- Movies ---------- */}
+      {tab === "movies" && (
+        <section className="box section">
+          <div className="box-head"><h2>All movies ({movies.length})</h2></div>
+          <div className="table-wrap">
+            <table className="admin-table">
+              <thead>
+                <tr><th>Poster</th><th>Title</th><th>Genre</th><th>Year</th><th>Rating</th><th>Actions</th></tr>
+              </thead>
+              <tbody>
+                {movies.map((m) => (
+                  <tr key={m.id}>
+                    <td>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img className="thumb" src={m.poster_url} alt="" />
+                    </td>
+                    <td>{m.title}<br /><span className="meta">{m.director}</span></td>
+                    <td>{m.genre}</td>
+                    <td>{m.year}</td>
+                    <td><StarIcon size={13} className="inline-icon" /> {Number(m.rating).toFixed(1)}</td>
+                    <td>
+                      <div className="row">
+                        <button className="list-btn" onClick={() => startEdit(m)}>Edit</button>
+                        <button className="close-btn" onClick={() => onDelete(m)}>Delete</button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {/* ---------- Categories ---------- */}
+      {tab === "categories" && (
+        <section className="box section">
+          <div className="box-head"><h2>Categories</h2></div>
+          <p className="meta">Categories come from the genre on each movie. Rename one here and every movie in it updates. To add a new category, type its name as the genre when you upload a movie.</p>
+          <div className="cat-grid">
+            {genreStats.map((g) => (
+              <div className="cat-card" key={g.name}>
+                <strong>{g.name}</strong>
+                <p className="meta">{g.count} movie{g.count === 1 ? "" : "s"} · avg rating {g.avg.toFixed(1)}</p>
+                <div className="cat-rename">
+                  <input
+                    value={renames[g.name] ?? g.name}
+                    onChange={(e) => setRenames((r) => ({ ...r, [g.name]: e.target.value }))}
+                    aria-label={`New name for ${g.name}`}
+                  />
+                  <button className="list-btn" onClick={() => onRenameGenre(g.name)}>Rename</button>
+                </div>
+              </div>
+            ))}
+          </div>
+          {genreStats.length === 0 && <p className="meta">No categories yet — upload a movie first.</p>}
+        </section>
+      )}
+
+      {/* ---------- Users ---------- */}
+      {tab === "users" && (
+        <section className="box section">
+          <div className="box-head"><h2>All registered users ({users.length})</h2></div>
+          <div className="table-wrap">
+            <table className="admin-table">
+              <thead>
+                <tr><th>User</th><th>Role</th><th>Plan</th><th>Joined</th><th>Actions</th></tr>
+              </thead>
+              <tbody>
+                {users.map((u) => (
+                  <tr key={u.id}>
+                    <td>
+                      <div className="user-cell">
+                        {u.avatar_url ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img className="user-avatar" src={u.avatar_url} alt="" />
+                        ) : (
+                          <span className="user-initial">{u.name.charAt(0).toUpperCase()}</span>
+                        )}
+                        <span>{u.name}<br /><span className="meta">{u.email}</span></span>
+                      </div>
+                    </td>
+                    <td>
+                      <select
+                        className="role-select"
+                        value={u.role}
+                        disabled={u.id === adminUser?.id}
+                        onChange={(e) => onRoleChange(u, e.target.value)}
+                        aria-label={`Role for ${u.name}`}
+                      >
+                        <option value="user">user</option>
+                        <option value="admin">admin</option>
+                      </select>
+                    </td>
+                    <td>{u.active_subscription?.plan?.name ?? "—"}</td>
+                    <td>{new Date(u.created_at).toLocaleDateString()}</td>
+                    <td>
+                      <button
+                        className="close-btn"
+                        disabled={u.id === adminUser?.id}
+                        onClick={() => onDeleteUser(u)}
+                      >
+                        Delete
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="meta">You cannot change your own role or delete your own account.</p>
+        </section>
+      )}
     </DashShell>
   );
 }
