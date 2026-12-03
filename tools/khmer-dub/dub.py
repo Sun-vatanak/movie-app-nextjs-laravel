@@ -163,7 +163,7 @@ def download_video(url, work):
                 pass
         print(f"The {label} route did not work - trying the next one...")
     sys.exit("The download failed - the site blocked every route. "
-             "Export your YouTube cookies to a cookies.txt file and try again, "
+             "Wait a few minutes and try again, "
              "or use a direct video file link.")
 
 
