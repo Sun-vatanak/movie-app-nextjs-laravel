@@ -281,13 +281,32 @@ def run_pipeline():
     # ---- 2. Translate Chinese -> Khmer ---------------------------------
     from deep_translator import GoogleTranslator
     translator = GoogleTranslator(source="en" if args.lang == "en" else "zh-CN", target="km")
+    failures = 0
+    first_error = None
     for i, cue in enumerate(cues, 1):
-        try:
-            cue["km"] = translator.translate(cue["text"]) or cue["text"]
-        except Exception:
+        translated = None
+        for attempt in range(3):
+            try:
+                translated = translator.translate(cue["text"])
+                if translated:
+                    break
+            except Exception as e:
+                if first_error is None:
+                    first_error = e
+                time.sleep(2 * (attempt + 1))
+        if translated:
+            cue["km"] = translated
+        else:
+            failures += 1
             cue["km"] = cue["text"]
         print(f"[{i}/{len(cues)}] {cue['text']}  ->  {cue['km']}")
         progress("translating", f"{i}/{len(cues)}")
+    if failures == len(cues):
+        sys.exit("Translation to Khmer failed for every line"
+                 + (f" ({first_error})" if first_error else "")
+                 + ". Google Translate is not answering - wait a few minutes and try again.")
+    if failures:
+        print(f"Warning: {failures}/{len(cues)} lines could not be translated and stay in the original language.")
 
     # Save the Khmer subtitle next to the output, for the admin tab.
     khmer_srt = os.path.splitext(args.out)[0] + "_khmer.srt"
