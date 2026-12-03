@@ -139,6 +139,13 @@ export default function AdminDashboard() {
     }
   }
 
+  // Auto-pick the first movie so Start is ready to press.
+  useEffect(() => {
+    if (!pipeMovieId && movies.length > 0) {
+      setPipeMovieId(String(movies[0].id));
+    }
+  }, [movies, pipeMovieId]);
+
   // Poll the running dub job until it finishes.
   useEffect(() => {
     if (!jobId) return;
@@ -622,6 +629,7 @@ export default function AdminDashboard() {
               </select>
               <button className="primary-btn" disabled={!pipeUrl.trim() || !pipeMovieId || job?.status === "running"} onClick={onStartDub}>{job?.status === "running" ? "Working…" : "Start - make Khmer version"}</button>
             </div>
+            {!pipeMovieId && <p className="meta"><strong>Choose a movie first</strong> - the Start button unlocks when a movie is picked.</p>}
             {pipeError && <p className="form-error">{pipeError}</p>}
             {job && (
               <div className="job-status">
