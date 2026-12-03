@@ -311,7 +311,7 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
         )}
 
         {/* Browse / results */}
-        <section className="box section">
+        <section className="box section browse-section">
           <div className="box-head">
             <h2>{browseTitle}</h2>
             {genre !== "All" && (
