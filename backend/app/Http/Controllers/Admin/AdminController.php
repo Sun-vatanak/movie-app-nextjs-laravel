@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Category;
 use App\Models\Movie;
 use App\Models\Payment;
 use App\Models\Subscription;
@@ -134,7 +135,60 @@ class AdminController extends Controller
         ]);
 
         $count = Movie::where('genre', $data['from'])->update(['genre' => $data['to']]);
+        Category::where('name', $data['from'])->update(['name' => $data['to']]);
 
         return response()->json(['updated' => $count, 'genre' => $data['to']]);
+    }
+
+    /** GET /api/admin/categories — stored categories merged with genres in use, each with its movie count */
+    public function categories(): JsonResponse
+    {
+        $counts = Movie::selectRaw('genre, count(*) as total')
+            ->groupBy('genre')
+            ->pluck('total', 'genre');
+
+        $names = collect($counts->keys())
+            ->merge(Category::pluck('name'))
+            ->unique()
+            ->sort()
+            ->values();
+
+        return response()->json($names->map(function ($name) use ($counts) {
+            $category = Category::where('name', $name)->first();
+
+            return [
+                'id' => $category?->id,
+                'name' => $name,
+                'movies_count' => (int) ($counts[$name] ?? 0),
+            ];
+        }));
+    }
+
+    /** POST /api/admin/categories  { name } */
+    public function storeCategory(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:100', 'unique:categories,name'],
+        ]);
+
+        $category = Category::create($data);
+
+        return response()->json([
+            'id' => $category->id,
+            'name' => $category->name,
+            'movies_count' => 0,
+        ], 201);
+    }
+
+    /** DELETE /api/admin/categories/{category} — only when no movie uses it */
+    public function destroyCategory(Category $category): JsonResponse
+    {
+        if (Movie::where('genre', $category->name)->exists()) {
+            abort(422, 'This category still has movies. Rename it, or move its movies first.');
+        }
+
+        $category->delete();
+
+        return response()->json(['message' => 'Category deleted']);
     }
 }

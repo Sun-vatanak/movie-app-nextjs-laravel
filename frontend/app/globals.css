@@ -919,3 +919,11 @@ button.side-link { width: 100%; text-align: left; background: none; border: 0; c
   letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
 }
 @media (max-width: 900px) { .side-label { display: none; } }
+
+/* Add-category form */
+.cat-add { display: flex; gap: 8px; margin: 12px 0 4px; flex-wrap: wrap; }
+.cat-add input {
+  flex: 1; min-width: 200px; padding: 10px 14px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+}
+.cat-delete { margin-top: 10px; }

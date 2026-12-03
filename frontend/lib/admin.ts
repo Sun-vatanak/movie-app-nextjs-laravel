@@ -89,6 +89,41 @@ export async function deleteAdminUser(userId: number) {
   if (!res.ok) throw new Error(data.message || "Deleting the user failed.");
 }
 
+export interface AdminCategory {
+  id: number | null;
+  name: string;
+  movies_count: number;
+}
+
+export async function fetchAdminCategories(): Promise<AdminCategory[]> {
+  const res = await fetch(`${API_URL}/admin/categories`, {
+    headers: authHeaders(),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error("Could not load categories.");
+  return res.json();
+}
+
+export async function createAdminCategory(name: string): Promise<AdminCategory> {
+  const res = await fetch(`${API_URL}/admin/categories`, {
+    method: "POST",
+    headers: { ...authHeaders(), "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ name }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "Adding the category failed.");
+  return data;
+}
+
+export async function deleteAdminCategory(categoryId: number) {
+  const res = await fetch(`${API_URL}/admin/categories/${categoryId}`, {
+    method: "DELETE",
+    headers: { ...authHeaders(), Accept: "application/json" },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "Deleting the category failed.");
+}
+
 export async function renameAdminGenre(from: string, to: string): Promise<{ updated: number; genre: string }> {
   const res = await fetch(`${API_URL}/admin/genres/rename`, {
     method: "POST",

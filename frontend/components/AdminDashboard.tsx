@@ -5,13 +5,17 @@ import { fetchAdminStats, getSavedUser, type AuthUser } from "@/lib/auth";
 import DashShell from "@/components/DashShell";
 import { StarIcon } from "@/components/icons";
 import {
+  createAdminCategory,
+  deleteAdminCategory,
   deleteAdminMovie,
   deleteAdminUser,
+  fetchAdminCategories,
   fetchAdminMovies,
   fetchAdminUsers,
   renameAdminGenre,
   saveAdminMovie,
   updateAdminUserRole,
+  type AdminCategory,
   type AdminMovie,
   type AdminUser,
 } from "@/lib/admin";
@@ -46,6 +50,8 @@ export default function AdminDashboard() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [movies, setMovies] = useState<AdminMovie[]>([]);
   const [users, setUsers] = useState<AdminUser[]>([]);
+  const [categories, setCategories] = useState<AdminCategory[]>([]);
+  const [newCategory, setNewCategory] = useState("");
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [posterFile, setPosterFile] = useState<File | null>(null);
@@ -58,14 +64,16 @@ export default function AdminDashboard() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   async function loadAll() {
-    const [s, m, u] = await Promise.all([
+    const [s, m, u, c] = await Promise.all([
       fetchAdminStats(),
       fetchAdminMovies(),
       fetchAdminUsers().catch(() => [] as AdminUser[]),
+      fetchAdminCategories().catch(() => [] as AdminCategory[]),
     ]);
     setStats(s);
     setMovies(m);
     setUsers(u);
+    setCategories(c);
   }
 
   useEffect(() => {
@@ -201,6 +209,36 @@ export default function AdminDashboard() {
     }
   }
 
+  async function onAddCategory(e: React.FormEvent) {
+    e.preventDefault();
+    const name = newCategory.trim();
+    if (!name) return;
+    setError("");
+    setNotice("");
+    try {
+      await createAdminCategory(name);
+      setNotice(`Category "${name}" added. You can now pick it when uploading a movie.`);
+      setNewCategory("");
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Adding the category failed.");
+    }
+  }
+
+  async function onDeleteCategory(cat: AdminCategory) {
+    if (cat.id === null) return;
+    if (!window.confirm(`Delete the empty category "${cat.name}"?`)) return;
+    setError("");
+    setNotice("");
+    try {
+      await deleteAdminCategory(cat.id);
+      setNotice(`Category "${cat.name}" deleted.`);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Deleting the category failed.");
+    }
+  }
+
   if (!isAdmin) {
     return (
       <main className="page">
@@ -224,6 +262,13 @@ export default function AdminDashboard() {
   const maxGenreCount = genreStats[0]?.count ?? 1;
   const topRated = [...movies].sort((a, b) => Number(b.rating) - Number(a.rating)).slice(0, 5);
   const newestUsers = users.slice(0, 5);
+  // Categories come from the API (stored categories, including empty ones);
+  // if that endpoint is unavailable, fall back to the genres on movies.
+  const catAvg = new Map(genreStats.map((g) => [g.name, g.avg]));
+  const displayCats: AdminCategory[] =
+    categories.length > 0
+      ? categories
+      : genreStats.map((g) => ({ id: null, name: g.name, movies_count: g.count }));
 
   return (
     <DashShell active="admin" user={adminUser} adminTab={tab} onAdminTabChange={(t) => setTab(t as Tab)}>
@@ -299,7 +344,12 @@ export default function AdminDashboard() {
           <form className="form movie-form form-in-box" onSubmit={onSubmit}>
             <label>Title<input value={form.title} onChange={(e) => set("title", e.target.value)} required /></label>
             <label>Director<input value={form.director} onChange={(e) => set("director", e.target.value)} required /></label>
-            <label>Genre<input value={form.genre} onChange={(e) => set("genre", e.target.value)} required placeholder="Action, Drama…" /></label>
+            <label>Genre<input value={form.genre} onChange={(e) => set("genre", e.target.value)} required placeholder="Action, Drama…" list="genre-options" /></label>
+            <datalist id="genre-options">
+              {displayCats.map((c) => (
+                <option key={c.name} value={c.name} />
+              ))}
+            </datalist>
             <label>Year<input type="number" min={1900} max={2100} value={form.year} onChange={(e) => set("year", e.target.value)} required /></label>
             <label>Rating (0–10)<input type="number" step="0.1" min={0} max={10} value={form.rating} onChange={(e) => set("rating", e.target.value)} required /></label>
             <label>Runtime (minutes)<input type="number" min={1} value={form.runtime} onChange={(e) => set("runtime", e.target.value)} required /></label>
@@ -371,12 +421,24 @@ export default function AdminDashboard() {
       {tab === "categories" && (
         <section className="box section">
           <div className="box-head"><h2>Categories</h2></div>
-          <p className="meta">Categories come from the genre on each movie. Rename one here and every movie in it updates. To add a new category, type its name as the genre when you upload a movie.</p>
+          <p className="meta">Add a new category here — it shows in this list right away, and you can pick it when uploading a movie. Rename updates every movie in the category.</p>
+          <form className="cat-add" onSubmit={onAddCategory}>
+            <input
+              value={newCategory}
+              onChange={(e) => setNewCategory(e.target.value)}
+              placeholder="New category name, e.g. Horror"
+              aria-label="New category name"
+            />
+            <button className="primary-btn" type="submit">Add category</button>
+          </form>
           <div className="cat-grid">
-            {genreStats.map((g) => (
+            {displayCats.map((g) => (
               <div className="cat-card" key={g.name}>
                 <strong>{g.name}</strong>
-                <p className="meta">{g.count} movie{g.count === 1 ? "" : "s"} · avg rating {g.avg.toFixed(1)}</p>
+                <p className="meta">
+                  {g.movies_count} movie{g.movies_count === 1 ? "" : "s"}
+                  {g.movies_count > 0 && catAvg.has(g.name) ? ` · avg rating ${catAvg.get(g.name)!.toFixed(1)}` : ""}
+                </p>
                 <div className="cat-rename">
                   <input
                     value={renames[g.name] ?? g.name}
@@ -385,10 +447,13 @@ export default function AdminDashboard() {
                   />
                   <button className="list-btn" onClick={() => onRenameGenre(g.name)}>Rename</button>
                 </div>
+                {g.movies_count === 0 && g.id !== null && (
+                  <button className="close-btn cat-delete" onClick={() => onDeleteCategory(g)}>Delete category</button>
+                )}
               </div>
             ))}
           </div>
-          {genreStats.length === 0 && <p className="meta">No categories yet — upload a movie first.</p>}
+          {displayCats.length === 0 && <p className="meta">No categories yet — add your first one above.</p>}
         </section>
       )}
 
