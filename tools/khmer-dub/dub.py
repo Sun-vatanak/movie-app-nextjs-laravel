@@ -806,11 +806,26 @@ def run_pipeline():
         # Audio translator: the Khmer voice track IS the product.
         run([FFMPEG, "-y", "-i", dub_wav, args.out])
     else:
-        # Khmer voice ONLY: the original voices are removed completely
-        # (no quiet original audio underneath), so what is heard is
-        # exactly the Khmer lines, timed to the subtitles.
-        run([FFMPEG, "-y", "-i", trailer, "-i", dub_wav,
-             "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-shortest", args.out])
+        # Music stays, original voices go: the background is the
+        # video's own sound ducked down under every line (music and
+        # effects remain, chatter is covered), with the Khmer voice
+        # on top at full volume. If the video has no sound, or the
+        # background build fails, the Khmer voice plays alone.
+        bg = None
+        if has_audio(trailer):
+            progress("mixing", "keeping the music, removing the original voices")
+            try:
+                bg = make_ducked_background(trailer, cues, work)
+            except Exception as e:
+                print("Background build failed, using the Khmer voice alone:", e)
+                bg = None
+        if bg:
+            run([FFMPEG, "-y", "-i", trailer, "-i", bg, "-i", dub_wav,
+                 "-filter_complex", "[1:a][2:a]amix=inputs=2:duration=first:normalize=0[a]",
+                 "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-shortest", args.out])
+        else:
+            run([FFMPEG, "-y", "-i", trailer, "-i", dub_wav,
+                 "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-shortest", args.out])
     print("Done:", args.out)
     # Finished - the resume files are no longer needed.
     for p in (state_path, dub_wav_path, ref_path):
@@ -819,6 +834,54 @@ def run_pipeline():
         except OSError:
             pass
     progress("done", os.path.abspath(args.out))
+
+
+def make_ducked_background(trailer, cues, work):
+    """Build the background track: the video's own sound with the
+    original VOICES ducked out under every subtitle line, so the
+    music and effects stay but the chatter is replaced by the Khmer
+    voice. Streams the audio in 10-second blocks (flat memory at any
+    video length). Returns the bg wav path, or None on any failure -
+    the caller then falls back to the Khmer voice alone."""
+    import numpy as np
+    import soundfile as sf
+
+    LOW = 0.08    # background level while a Khmer line is speaking
+    RAMP = 0.3    # seconds to fade down / up around each line
+    src = os.path.join(work, "bg_src.wav")
+    out = os.path.join(work, "bg_ducked.wav")
+    run([FFMPEG, "-y", "-i", trailer, "-vn", "-ac", "2", "-ar", "48000", src])
+    intervals = sorted((float(c["start"]), float(c["end"])) for c in cues)
+    block_frames = 48000 * 10
+    with sf.SoundFile(src) as fin, sf.SoundFile(
+            out, "w", samplerate=fin.samplerate, channels=fin.channels,
+            subtype="PCM_16") as fout:
+        pos = 0
+        while True:
+            block = fin.read(block_frames, dtype="float32")
+            if len(block) == 0:
+                break
+            n = len(block)
+            t = pos / fin.samplerate + np.arange(n, dtype=np.float64) / fin.samplerate
+            g = np.ones(n, dtype=np.float64)
+            for (a, b) in intervals:
+                if b + RAMP < t[0]:
+                    continue
+                if a - RAMP > t[-1]:
+                    break
+                down = (t >= a - RAMP) & (t < a)
+                g[down] = np.minimum(g[down], 1.0 - (1.0 - LOW) * (t[down] - (a - RAMP)) / RAMP)
+                during = (t >= a) & (t <= b)
+                g[during] = np.minimum(g[during], LOW)
+                up = (t > b) & (t <= b + RAMP)
+                g[up] = np.minimum(g[up], LOW + (1.0 - LOW) * (t[up] - b) / RAMP)
+            if block.ndim == 1:
+                block = block * g
+            else:
+                block = block * g[:, None]
+            fout.write(block)
+            pos += n
+    return out
 
 
 def has_audio(path):
