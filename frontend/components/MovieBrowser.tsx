@@ -119,7 +119,7 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
   };
 
   return (
-    <div className="shell">
+    <div className="shell home-dark">
       {/* ---------- Sidebar (white box) ---------- */}
       <aside className="sidebar box">
         <div className="brand">
