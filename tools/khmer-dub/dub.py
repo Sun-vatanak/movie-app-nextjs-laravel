@@ -197,6 +197,79 @@ def download_subtitles(url, work, sub_langs):
              "Wait about 30 minutes without trying again, then run it once more.")
 
 
+TRANSLATE_ERRORS = {}
+
+
+def translate_to_khmer(text, src_code):
+    """Translate one line to Khmer, trying three independent routes in
+    order: Google's gtx endpoint, deep-translator's GoogleTranslator,
+    Microsoft Translator, and MyMemory. Returns None if all
+    fail; the first error from each route is kept in TRANSLATE_ERRORS."""
+    import urllib.parse
+    import urllib.request
+
+    def t_gtx():
+        q = urllib.parse.quote(text)
+        url = ("https://translate.googleapis.com/translate_a/single"
+               f"?client=gtx&sl={src_code}&tl=km&dt=t&q={q}")
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            data = json.load(r)
+        out = "".join(seg[0] for seg in data[0] if seg and seg[0])
+        return out or None
+
+    def t_deep():
+        from deep_translator import GoogleTranslator
+        if not hasattr(t_deep, "_tr"):
+            t_deep._tr = GoogleTranslator(source=src_code, target="km")
+        return t_deep._tr.translate(text) or None
+
+    def t_microsoft():
+        ms_src = "zh-Hans" if src_code == "zh-CN" else src_code
+        if not hasattr(t_microsoft, "_token"):
+            req = urllib.request.Request("https://edge.microsoft.com/translate/auth",
+                                         headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                t_microsoft._token = r.read().decode()
+        body = json.dumps([{"Text": text}]).encode()
+        url = ("https://api-edge.cognitive.microsofttranslator.com/translate"
+               f"?from={ms_src}&to=km&api-version=3.0")
+        req = urllib.request.Request(url, data=body, headers={
+            "Authorization": "Bearer " + t_microsoft._token,
+            "Content-Type": "application/json",
+            "User-Agent": "Mozilla/5.0"})
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                data = json.load(r)
+        except Exception:
+            if hasattr(t_microsoft, "_token"):
+                del t_microsoft._token  # stale token - refetch next line
+            raise
+        out = data[0]["translations"][0]["text"]
+        return out or None
+
+    def t_mymemory():
+        q = urllib.parse.quote(text)
+        pair = urllib.parse.quote(src_code) + "|km"
+        url = f"https://api.mymemory.translated.net/get?q={q}&langpair={pair}"
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            data = json.load(r)
+        out = (data.get("responseData") or {}).get("translatedText")
+        if out and out.strip().lower() != text.strip().lower():
+            return out
+        return None
+
+    for name, fn in (("google-gtx", t_gtx), ("google-deep", t_deep), ("microsoft", t_microsoft), ("mymemory", t_mymemory)):
+        try:
+            result = fn()
+            if result:
+                return result
+        except Exception as e:
+            TRANSLATE_ERRORS.setdefault(name, e)
+    return None
+
+
 def parse_srt(path):
     """Return a list of {start, end, text} in seconds."""
     raw = open(path, encoding="utf-8-sig").read()
@@ -234,6 +307,15 @@ def run_pipeline():
 
     work = tempfile.mkdtemp(prefix="khmer-dub-")
     print("Working in", work)
+
+    # ---- 0. Translation check (fail fast, before spending downloads) --
+    src_code = "en" if args.lang == "en" else "zh-CN"
+    probe = "Hello, how are you?" if args.lang == "en" else "你好,最近怎么样?"
+    if not translate_to_khmer(probe, src_code):
+        detail = "; ".join(f"{k}: {v}" for k, v in TRANSLATE_ERRORS.items()) or "no response"
+        sys.exit(f"Translation to Khmer is not working right now ({detail}). "
+                 "Nothing was downloaded - wait a few minutes and try again.")
+    print("Translation check: OK")
 
     # ---- 1. Download video + catch Chinese subtitles -------------------
     progress("downloading")
@@ -278,22 +360,15 @@ def run_pipeline():
         sys.exit("The subtitle has no lines inside the trailer length.")
     print(f"{len(cues)} subtitle lines in the trailer.")
 
-    # ---- 2. Translate Chinese -> Khmer ---------------------------------
-    from deep_translator import GoogleTranslator
-    translator = GoogleTranslator(source="en" if args.lang == "en" else "zh-CN", target="km")
+    # ---- 2. Translate Chinese/English -> Khmer ---------------------------
     failures = 0
-    first_error = None
     for i, cue in enumerate(cues, 1):
         translated = None
-        for attempt in range(3):
-            try:
-                translated = translator.translate(cue["text"])
-                if translated:
-                    break
-            except Exception as e:
-                if first_error is None:
-                    first_error = e
-                time.sleep(2 * (attempt + 1))
+        for attempt in range(2):
+            translated = translate_to_khmer(cue["text"], src_code)
+            if translated:
+                break
+            time.sleep(3)
         if translated:
             cue["km"] = translated
         else:
@@ -302,9 +377,9 @@ def run_pipeline():
         print(f"[{i}/{len(cues)}] {cue['text']}  ->  {cue['km']}")
         progress("translating", f"{i}/{len(cues)}")
     if failures == len(cues):
-        sys.exit("Translation to Khmer failed for every line"
-                 + (f" ({first_error})" if first_error else "")
-                 + ". Google Translate is not answering - wait a few minutes and try again.")
+        detail = "; ".join(f"{k}: {v}" for k, v in TRANSLATE_ERRORS.items()) or "no response"
+        sys.exit(f"Translation to Khmer failed for every line ({detail}). "
+                 "Wait a few minutes and try again.")
     if failures:
         print(f"Warning: {failures}/{len(cues)} lines could not be translated and stay in the original language.")
 
