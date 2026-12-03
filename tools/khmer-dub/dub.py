@@ -419,8 +419,8 @@ def run_pipeline():
 
     total = int(args.seconds * SAMPLE_RATE)
     track = np.zeros(total, dtype=np.float32)
-    for i, cue in enumerate(cues, 1):
-        wav = model.generate(text=cue["km"], cfg_value=2.0, inference_timesteps=10)
+
+    def place(i, cue, wav):
         wav = np.asarray(wav, dtype=np.float32).reshape(-1)
         start = int(cue["start"] * SAMPLE_RATE)
         end = min(int(cue["end"] * SAMPLE_RATE), total)
@@ -429,6 +429,27 @@ def run_pipeline():
         track[start:start + len(clip)] += clip
         print(f"[{i}/{len(cues)}] voice at {cue['start']:.1f}s")
         progress("speaking", f"{i}/{len(cues)}")
+        return wav
+
+    # One video, ONE voice: speak the longest line first, save it as the
+    # reference, then clone that same voice for every other line. (With
+    # no shared reference, the model invents a new speaker per line.)
+    ref_i = max(range(len(cues)), key=lambda j: len(cues[j]["km"]))
+    ref_cue = cues[ref_i]
+    print(f"Choosing the voice from line {ref_i + 1} (the longest line), "
+          "then cloning it for all other lines...")
+    ref_wav = place(ref_i + 1, ref_cue, model.generate(
+        text=ref_cue["km"], cfg_value=2.0, inference_timesteps=10))
+    reference = os.path.join(work, "reference.wav")
+    sf.write(reference, ref_wav, SAMPLE_RATE)
+
+    for i, cue in enumerate(cues, 1):
+        if i - 1 == ref_i:
+            continue
+        wav = model.generate(text=cue["km"], cfg_value=2.0,
+                             inference_timesteps=10,
+                             reference_wav_path=reference)
+        place(i, cue, wav)
 
     dub_wav = os.path.join(work, "dub.wav")
     sf.write(dub_wav, track, SAMPLE_RATE)
