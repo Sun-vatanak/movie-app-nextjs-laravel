@@ -195,7 +195,8 @@ export async function startDubJob(
   url: string,
   movieId: number,
   seconds: number,
-  lang: string = "zh"
+  lang: string = "zh",
+  quality: number = 1080
 ): Promise<DubJob> {
   const res = await fetch(`${API_URL}/admin/dub-jobs`, {
     method: "POST",
@@ -204,7 +205,7 @@ export async function startDubJob(
       "Content-Type": "application/json",
       Accept: "application/json",
     },
-    body: JSON.stringify({ url, movie_id: movieId, seconds, lang }),
+    body: JSON.stringify({ url, movie_id: movieId, seconds, lang, quality }),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.message || "Could not start the dub job.");

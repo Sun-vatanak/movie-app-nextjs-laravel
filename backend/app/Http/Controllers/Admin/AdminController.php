@@ -330,6 +330,7 @@ class AdminController extends Controller
             'movie_id' => ['required', 'exists:movies,id'],
             'seconds' => ['nullable', 'integer', 'in:0,60,90,120'],
             'lang' => ['nullable', 'string', 'in:zh,en'],
+            'quality' => ['nullable', 'integer', 'in:0,480,720,1080,1440,2160'],
         ]);
 
         $script = null;
@@ -389,11 +390,12 @@ class AdminController extends Controller
             'movie_id' => (int) $data['movie_id'],
             'url' => $data['url'],
             'seconds' => (int) ($data['seconds'] ?? 90),
+            'quality' => (int) ($data['quality'] ?? 1080),
             'attached' => false,
         ]));
 
         $cmd = sprintf(
-            'cd %s && nohup %s %s --url %s --seconds %d --out %s --progress %s%s%s > %s 2>&1 < /dev/null &',
+            'cd %s && nohup %s %s --url %s --seconds %d --out %s --progress %s%s%s%s > %s 2>&1 < /dev/null &',
             escapeshellarg($dir),
             escapeshellarg($python),
             escapeshellarg($script),
@@ -403,6 +405,7 @@ class AdminController extends Controller
             escapeshellarg($dir . '/progress.json'),
             (int) ($data['seconds'] ?? 90) === 0 ? ' --full' : '',
             ($data['lang'] ?? 'zh') === 'en' ? ' --lang en' : '',
+            ' --quality ' . (int) ($data['quality'] ?? 1080),
             escapeshellarg($dir . '/log.txt')
         );
         // Launch fully detached with every descriptor pointed at a file.

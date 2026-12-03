@@ -91,6 +91,7 @@ export default function AdminDashboard() {
   const [pipeMovieId, setPipeMovieId] = useState("");
   const [pipeSeconds, setPipeSeconds] = useState("0");
   const [pipeLang, setPipeLang] = useState("zh");
+  const [pipeQuality, setPipeQuality] = useState("1080");
   const [pipeError, setPipeError] = useState("");
   const [jobId, setJobId] = useState<string | null>(null);
   const [jobStartedAt, setJobStartedAt] = useState<number | null>(null);
@@ -145,7 +146,7 @@ export default function AdminDashboard() {
     setJobStartedAt(Date.now());
     setElapsed(0);
     try {
-      const j = await startDubJob(pipeUrl.trim(), Number(pipeMovieId), Number(pipeSeconds), pipeLang);
+      const j = await startDubJob(pipeUrl.trim(), Number(pipeMovieId), Number(pipeSeconds), pipeLang, Number(pipeQuality));
       setJob(j);
       setJobId(j.id);
     } catch (e) {
@@ -654,6 +655,14 @@ export default function AdminDashboard() {
               <select value={pipeLang} onChange={(e) => setPipeLang(e.target.value)} aria-label="Video language">
                 <option value="zh">Subtitles: Chinese</option>
                 <option value="en">Subtitles: English</option>
+              </select>
+              <select value={pipeQuality} onChange={(e) => setPipeQuality(e.target.value)} aria-label="Video quality">
+                <option value="2160">Quality: 4K (2160p)</option>
+                <option value="1440">Quality: 1440p (2K)</option>
+                <option value="1080">Quality: 1080p</option>
+                <option value="720">Quality: 720p</option>
+                <option value="480">Quality: 480p</option>
+                <option value="0">Quality: Best available</option>
               </select>
               <button className="primary-btn" disabled={!pipeUrl.trim() || !pipeMovieId || job?.status === "running"} onClick={onStartDub}>{job?.status === "running" ? (<><span className="spinner" /> Working…</>) : "Start - make Khmer version"}</button>
             </div>

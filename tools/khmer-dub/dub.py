@@ -141,11 +141,17 @@ def pot_provider_active():
         return False
 
 
-def download_video(url, work):
+def download_video(url, work, quality=1080):
     """Download just the video file, trying each route in turn."""
+    if quality and quality > 0:
+        fmt = f"bv*[height<={quality}]+ba/b[height<={quality}]/bv*+ba/b"
+        print(f"Video quality: up to {quality}p")
+    else:
+        fmt = "bv*+ba/b"
+        print("Video quality: best available")
     base = ytdlp_cmd() + _impersonate_args() + [
         "--sleep-requests", "1",
-        "-f", "bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b",
+        "-f", fmt,
         "--merge-output-format", "mp4",
         "-o", os.path.join(work, "video.%(ext)s"),
     ]
@@ -297,6 +303,7 @@ def run_pipeline():
     ap.add_argument("--seconds", type=int, default=90, help="Trailer length in seconds (default 90)")
     ap.add_argument("--full", action="store_true", help="Dub the whole video: the length follows the video itself")
     ap.add_argument("--lang", choices=["zh", "en"], default="zh", help="Original subtitle language of the video: zh (Chinese) or en (English)")
+    ap.add_argument("--quality", type=int, default=1080, help="Max video height in pixels (2160=4K, 1440, 1080, 720, 480; 0 = best available)")
     ap.add_argument("--out", default="trailer_khmer.mp4", help="Output file (default trailer_khmer.mp4)")
     ap.add_argument("--replace-audio", action="store_true", help="Replace the original audio instead of mixing it quietly underneath")
     ap.add_argument("--progress", default=None, help="Write JSON progress to this file (used by the admin panel)")
@@ -321,7 +328,7 @@ def run_pipeline():
     progress("downloading")
     print("PO token provider:", "active" if pot_provider_active() else "not running")
     sub_langs = "en,en-US,en-GB,en-orig,en.*" if args.lang == "en" else "zh-Hans,zh-Hant,zh,zh-CN,zh-TW"
-    video = download_video(args.url, work)
+    video = download_video(args.url, work, args.quality)
     if not args.srt:
         ok = download_subtitles(args.url, work, sub_langs)
         if not ok:
