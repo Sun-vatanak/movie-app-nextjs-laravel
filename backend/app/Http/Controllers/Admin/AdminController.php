@@ -352,7 +352,7 @@ class AdminController extends Controller
         // instead of dying inside the background job.
         $python = null;
         $check = 'import importlib.util,sys; sys.exit(0 if all(importlib.util.find_spec(m) for m in ["yt_dlp","deep_translator","voxcpm","soundfile","numpy"]) else 1)';
-        foreach (['/opt/homebrew/bin/python3', '/usr/local/bin/python3', '/usr/bin/python3', 'python3'] as $candidate) {
+        foreach (['/opt/homebrew/bin/python3', '/opt/homebrew/bin/python3.13', '/opt/homebrew/bin/python3.12', '/usr/local/bin/python3', '/usr/bin/python3', 'python3'] as $candidate) {
             if ($candidate !== 'python3' && !is_executable($candidate)) {
                 continue;
             }
