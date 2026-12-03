@@ -393,7 +393,7 @@ class AdminController extends Controller
         ]));
 
         $cmd = sprintf(
-            'cd %s && nohup %s %s --url %s --seconds %d --out %s --progress %s%s%s > %s 2>&1 &',
+            'cd %s && nohup %s %s --url %s --seconds %d --out %s --progress %s%s%s > %s 2>&1 < /dev/null &',
             escapeshellarg($dir),
             escapeshellarg($python),
             escapeshellarg($script),
