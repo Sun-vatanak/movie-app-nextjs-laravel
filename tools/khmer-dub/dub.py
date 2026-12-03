@@ -179,17 +179,22 @@ def download_subtitles(url, work, sub_langs):
         "--convert-subs", "srt",
         "-o", os.path.join(work, "video.%(ext)s"),
     ]
-    for round_no in range(3):
-        for label, extra in _routes():
+    # Subtitles: use only the routes that can work on this Mac (the
+    # browser-cookie routes always fail here and just add requests).
+    # Fewer, slower attempts - hammering the caption endpoint is what
+    # turns a short rate-limit into a long one.
+    routes = _routes()[:4]
+    for round_no in range(2):
+        for label, extra in routes:
             _try(base + extra + [url])
             if glob.glob(os.path.join(work, "*.srt")):
                 return
-        if round_no < 2:
-            print("Subtitle download was rate-limited - waiting 20 seconds, then trying again...")
+        if round_no < 1:
+            print("Subtitle download was rate-limited - waiting 60 seconds, then trying again...")
             progress("downloading", "subtitle rate-limited, retrying")
-            time.sleep(20)
+            time.sleep(60)
     sys.exit("YouTube rate-limited the subtitle download (HTTP 429). "
-             "Wait about 10 minutes and press Start again.")
+             "Wait about 30 minutes without trying again, then run it once more.")
 
 
 def parse_srt(path):
