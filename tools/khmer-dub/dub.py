@@ -187,14 +187,13 @@ def download_subtitles(url, work, sub_langs):
     for round_no in range(2):
         for label, extra in routes:
             _try(base + extra + [url])
-            if glob.glob(os.path.join(work, "*.srt")):
-                return
+            if any(os.path.getsize(f) > 10 for f in glob.glob(os.path.join(work, "*.srt"))):
+                return True
         if round_no < 1:
             print("Subtitle download was rate-limited - waiting 60 seconds, then trying again...")
             progress("downloading", "subtitle rate-limited, retrying")
             time.sleep(60)
-    sys.exit("YouTube rate-limited the subtitle download (HTTP 429). "
-             "Wait about 30 minutes without trying again, then run it once more.")
+    return False
 
 
 TRANSLATE_ERRORS = {}
@@ -323,11 +322,27 @@ def run_pipeline():
     sub_langs = "en,en-US,en-GB,en-orig,en.*" if args.lang == "en" else "zh-Hans,zh-Hant,zh,zh-CN,zh-TW"
     video = download_video(args.url, work)
     if not args.srt:
-        download_subtitles(args.url, work, sub_langs)
+        ok = download_subtitles(args.url, work, sub_langs)
+        if not ok:
+            other = "zh" if args.lang == "en" else "en"
+            other_langs = ("en,en-US,en-GB,en-orig,en.*" if other == "en"
+                           else "zh-Hans,zh-Hant,zh,zh-CN,zh-TW")
+            print("No subtitles in the chosen language - trying "
+                  + ("English" if other == "en" else "Chinese") + " subtitles instead...")
+            progress("downloading", "trying the other subtitle language")
+            ok = download_subtitles(args.url, work, other_langs)
+            if ok:
+                args.lang = other
+                src_code = "en" if other == "en" else "zh-CN"
+        if not ok:
+            sys.exit("The subtitles could not be downloaded in either language. "
+                     "YouTube may be rate-limiting (HTTP 429) - wait about 30 minutes "
+                     "without trying again, then run it once more.")
 
     srt_path = args.srt
     if not srt_path:
-        subs = sorted(glob.glob(os.path.join(work, "*.srt")))
+        subs = sorted(f for f in glob.glob(os.path.join(work, "*.srt"))
+                      if os.path.getsize(f) > 10)
         if not subs:
             label = "English" if args.lang == "en" else "Chinese"
             sys.exit(f"No {label} subtitles were found for this video. "
