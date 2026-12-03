@@ -258,7 +258,51 @@ def transcribe_audio(video_path, work, lang, model_size="medium", limit_seconds=
     if samples.ndim > 1:
         samples = samples[:, 0]
     segments, _info = model.transcribe(
-        samples, language=("zh" if lang == "zh" else "en"), vad_filter=True)
+        samples, language=("zh" if lang == "zh" else "en"), vad_filter=True,
+        word_timestamps=True)
+
+    # Rebuild the cues from the WORD timings. Raw Whisper segments can
+    # run for minutes (one 127-second segment happened in practice):
+    # every line inside such a segment then gets spoken at its start,
+    # so the voice drifts seconds away from the picture. Word timings
+    # keep every cue within a few seconds of the real speech.
+    raw_cues = []
+    for seg in segments:
+        words = getattr(seg, "words", None) or []
+        if words:
+            cur = []
+            for w in words:
+                cur.append(w)
+                dur = cur[-1].end - cur[0].start
+                ends_sentence = (w.word or "").strip().endswith(
+                    (".", "?", "!", "。", "？", "！"))
+                if dur >= 6.0 or (dur >= 2.5 and ends_sentence):
+                    raw_cues.append((cur[0].start, cur[-1].end,
+                                     "".join(x.word for x in cur).strip()))
+                    cur = []
+            if cur:
+                raw_cues.append((cur[0].start, cur[-1].end,
+                                 "".join(x.word for x in cur).strip()))
+        else:
+            text_seg = (seg.text or "").strip()
+            if not text_seg:
+                continue
+            span = seg.end - seg.start
+            if span <= 8:
+                raw_cues.append((seg.start, seg.end, text_seg))
+            else:
+                # No word timings: split the text into <=8s slices by
+                # character count - rough, but never minutes-long.
+                import math
+                parts = max(1, math.ceil(span / 8.0))
+                per = max(1, math.ceil(len(text_seg) / parts))
+                for k in range(parts):
+                    piece = text_seg[k * per:(k + 1) * per].strip()
+                    if piece:
+                        raw_cues.append((seg.start + span * k / parts,
+                                         seg.start + span * (k + 1) / parts,
+                                         piece))
+    raw_cues = [c for c in raw_cues if c[2]]
 
     def ts(sec):
         ms = int(round(sec * 1000))
@@ -270,12 +314,9 @@ def transcribe_audio(video_path, work, lang, model_size="medium", limit_seconds=
     srt_path = os.path.join(work, "transcribed.srt")
     n = 0
     with open(srt_path, "w", encoding="utf-8") as f:
-        for seg in segments:
-            text = (seg.text or "").strip()
-            if not text:
-                continue
+        for (cue_start, cue_end, text) in raw_cues:
             n += 1
-            f.write(f"{n}\n{ts(seg.start)} --> {ts(seg.end)}\n{text}\n\n")
+            f.write(f"{n}\n{ts(cue_start)} --> {ts(cue_end)}\n{text}\n\n")
             if n % 50 == 0:
                 print(f"  ...{n} subtitle lines so far")
                 progress("downloading", f"speech-to-text: {n} lines")
@@ -681,10 +722,15 @@ def run_pipeline():
         track_file = sf.SoundFile(dub_wav, "w", samplerate=SAMPLE_RATE,
                                   channels=1, subtype="PCM_16")
 
-    def place(i, cue, wav):
+    # A line may use the silence up to the NEXT line's start (not just
+    # its own subtitle window), so speech is not cut off mid-word.
+    cue_limits = [(cues[j + 1]["start"] if j + 1 < len(cues) else float(args.seconds))
+                  for j in range(len(cues))]
+
+    def place(i, cue, wav, limit=None):
         wav = np.asarray(wav, dtype=np.float32).reshape(-1)
         start = int(cue["start"] * SAMPLE_RATE)
-        end = min(int(cue["end"] * SAMPLE_RATE), total)
+        end = min(int((limit if limit is not None else cue["end"]) * SAMPLE_RATE), total)
         room = max(0, end - start)
         clip = wav[:room] if len(wav) > room else wav
         if len(clip):
@@ -726,7 +772,8 @@ def run_pipeline():
         print(f"Choosing the voice from line {ref_i + 1} (the longest line), "
               "then cloning it for all other lines...")
         ref_wav = place(ref_i + 1, ref_cue, model.generate(
-            text=ref_cue["km"], cfg_value=2.0, inference_timesteps=10))
+            text=ref_cue["km"], cfg_value=2.0, inference_timesteps=10),
+            limit=cue_limits[ref_i])
         reference = ref_path
         sf.write(reference, ref_wav, SAMPLE_RATE)
         done.add(ref_i)
@@ -740,7 +787,7 @@ def run_pipeline():
         wav = model.generate(text=cue["km"], cfg_value=2.0,
                              inference_timesteps=10,
                              reference_wav_path=reference)
-        place(i, cue, wav)
+        place(i, cue, wav, limit=cue_limits[i - 1])
         done.add(i - 1)
         voice_made += 1
         save_voice_state()
@@ -759,16 +806,11 @@ def run_pipeline():
         # Audio translator: the Khmer voice track IS the product.
         run([FFMPEG, "-y", "-i", dub_wav, args.out])
     else:
-        no_audio = not has_audio(trailer)
-        if no_audio and not args.replace_audio:
-            print("The downloaded video has no sound track - using the Khmer voice alone.")
-        if args.replace_audio or no_audio:
-            run([FFMPEG, "-y", "-i", trailer, "-i", dub_wav,
-                 "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-shortest", args.out])
-        else:
-            run([FFMPEG, "-y", "-i", trailer, "-i", dub_wav,
-                 "-filter_complex", "[0:a]volume=0.12[bg];[bg][1:a]amix=inputs=2:duration=first[a]",
-                 "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-shortest", args.out])
+        # Khmer voice ONLY: the original voices are removed completely
+        # (no quiet original audio underneath), so what is heard is
+        # exactly the Khmer lines, timed to the subtitles.
+        run([FFMPEG, "-y", "-i", trailer, "-i", dub_wav,
+             "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-shortest", args.out])
     print("Done:", args.out)
     # Finished - the resume files are no longer needed.
     for p in (state_path, dub_wav_path, ref_path):
