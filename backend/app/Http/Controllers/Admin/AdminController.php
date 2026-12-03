@@ -256,6 +256,8 @@ class AdminController extends Controller
             'subtitle' => ['required', 'file', 'max:2048'],
         ]);
 
+        $sourceLang = $request->input('lang') === 'en' ? 'en' : 'zh-CN';
+
         $raw = (string) file_get_contents($request->file('subtitle')->getRealPath());
         $raw = preg_replace('/^\xEF\xBB\xBF/', '', $raw) ?? $raw;
 
@@ -293,7 +295,7 @@ class AdminController extends Controller
             try {
                 $res = Http::timeout(15)->get('https://translate.googleapis.com/translate_a/single', [
                     'client' => 'gtx',
-                    'sl' => 'zh-CN',
+                    'sl' => $sourceLang,
                     'tl' => 'km',
                     'dt' => 't',
                     'q' => $cue['zh'],
@@ -327,6 +329,7 @@ class AdminController extends Controller
             'url' => ['required', 'url'],
             'movie_id' => ['required', 'exists:movies,id'],
             'seconds' => ['nullable', 'integer', 'in:0,60,90,120'],
+            'lang' => ['nullable', 'string', 'in:zh,en'],
         ]);
 
         $script = null;
@@ -390,7 +393,7 @@ class AdminController extends Controller
         ]));
 
         $cmd = sprintf(
-            'cd %s && nohup %s %s --url %s --seconds %d --out %s --progress %s%s > %s 2>&1 &',
+            'cd %s && nohup %s %s --url %s --seconds %d --out %s --progress %s%s%s > %s 2>&1 &',
             escapeshellarg($dir),
             escapeshellarg($python),
             escapeshellarg($script),
@@ -399,6 +402,7 @@ class AdminController extends Controller
             escapeshellarg($dir . '/trailer_khmer.mp4'),
             escapeshellarg($dir . '/progress.json'),
             (int) ($data['seconds'] ?? 90) === 0 ? ' --full' : '',
+            ($data['lang'] ?? 'zh') === 'en' ? ' --lang en' : '',
             escapeshellarg($dir . '/log.txt')
         );
         exec($cmd);

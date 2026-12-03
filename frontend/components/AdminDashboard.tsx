@@ -34,7 +34,7 @@ interface Stats {
 
 const STEP_LABELS: Record<string, string> = {
   starting: "Starting…",
-  downloading: "Downloading the video and catching the Chinese subtitles…",
+  downloading: "Downloading the video and catching the subtitles…",
   cutting: "Cutting the trailer…",
   translating: "Translating the subtitles to Khmer…",
   speaking: "VoxCPM2 is speaking the Khmer lines (the slow part)…",
@@ -82,10 +82,12 @@ export default function AdminDashboard() {
   const [pipeUrl, setPipeUrl] = useState("");
   const [pipeMovieId, setPipeMovieId] = useState("");
   const [pipeSeconds, setPipeSeconds] = useState("0");
+  const [pipeLang, setPipeLang] = useState("zh");
   const [pipeError, setPipeError] = useState("");
   const [jobId, setJobId] = useState<string | null>(null);
   const [job, setJob] = useState<DubJob | null>(null);
   const [srtFile, setSrtFile] = useState<File | null>(null);
+  const [srtLang, setSrtLang] = useState("zh");
   const [srtBusy, setSrtBusy] = useState(false);
   const [srtError, setSrtError] = useState("");
   const [srtResult, setSrtResult] = useState<{ cues: SrtCue[]; srt: string } | null>(null);
@@ -109,7 +111,7 @@ export default function AdminDashboard() {
     setSrtError("");
     setSrtResult(null);
     try {
-      setSrtResult(await translateAdminSrt(srtFile));
+      setSrtResult(await translateAdminSrt(srtFile, srtLang));
     } catch (e) {
       setSrtError(e instanceof Error ? e.message : "Translation failed.");
     } finally {
@@ -131,7 +133,7 @@ export default function AdminDashboard() {
     setPipeError("");
     setJob(null);
     try {
-      const j = await startDubJob(pipeUrl.trim(), Number(pipeMovieId), Number(pipeSeconds));
+      const j = await startDubJob(pipeUrl.trim(), Number(pipeMovieId), Number(pipeSeconds), pipeLang);
       setJob(j);
       setJobId(j.id);
     } catch (e) {
@@ -614,7 +616,7 @@ export default function AdminDashboard() {
 
           <div className="tool-card">
             <h3>Khmer Dub - one process 🎙️</h3>
-            <p className="meta">Paste a video link, choose the movie, press Start. One process does everything: download the video, catch the Chinese subtitles, translate them to Khmer, let VoxCPM2 speak them, mix the voice in, and attach it to the movie. Only download videos you have the right to use.</p>
+            <p className="meta">Paste a video link, choose the movie, press Start. One process does everything: download the video, catch the original subtitles (Chinese or English), translate them to Khmer, let VoxCPM2 speak them, mix the voice in, and attach it to the movie. Only download videos you have the right to use.</p>
             <div className="tool-row">
               <input type="text" placeholder="Video page or file link (YouTube, Bilibili, mp4...)" value={pipeUrl} onChange={(e) => setPipeUrl(e.target.value)} aria-label="Video link" />
               <select value={pipeMovieId} onChange={(e) => setPipeMovieId(e.target.value)} aria-label="Movie">
@@ -626,6 +628,10 @@ export default function AdminDashboard() {
                 <option value="60">Trailer: 60 seconds</option>
                 <option value="90">Trailer: 90 seconds</option>
                 <option value="120">Trailer: 120 seconds</option>
+              </select>
+              <select value={pipeLang} onChange={(e) => setPipeLang(e.target.value)} aria-label="Video language">
+                <option value="zh">Subtitles: Chinese</option>
+                <option value="en">Subtitles: English</option>
               </select>
               <button className="primary-btn" disabled={!pipeUrl.trim() || !pipeMovieId || job?.status === "running"} onClick={onStartDub}>{job?.status === "running" ? "Working…" : "Start - make Khmer version"}</button>
             </div>
@@ -644,10 +650,14 @@ export default function AdminDashboard() {
           </div>
 
           <div className="tool-card">
-            <h3>Subtitle only - Chinese to Khmer</h3>
-            <p className="meta">If you only need the text: upload a Chinese subtitle (.srt) and download the Khmer version with the same timings.</p>
+            <h3>Subtitle only - Chinese / English to Khmer</h3>
+            <p className="meta">If you only need the text: upload a Chinese or English subtitle (.srt) and download the Khmer version with the same timings.</p>
             <div className="tool-row">
-              <input type="file" accept=".srt" onChange={(e) => setSrtFile(e.target.files?.[0] ?? null)} aria-label="Chinese subtitle file" />
+              <input type="file" accept=".srt" onChange={(e) => setSrtFile(e.target.files?.[0] ?? null)} aria-label="Subtitle file" />
+              <select value={srtLang} onChange={(e) => setSrtLang(e.target.value)} aria-label="Subtitle language">
+                <option value="zh">From Chinese</option>
+                <option value="en">From English</option>
+              </select>
               <button className="primary-btn" disabled={srtBusy || !srtFile} onClick={onTranslateSrt}>{srtBusy ? "Translating…" : "Translate to Khmer"}</button>
               {srtResult && <button className="list-btn" onClick={downloadKhmerSrt}>Download Khmer .srt</button>}
             </div>

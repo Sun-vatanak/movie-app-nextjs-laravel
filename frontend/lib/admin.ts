@@ -164,10 +164,12 @@ export async function importAdminVideo(
 
 /** Translate an uploaded Chinese .srt subtitle file to Khmer. */
 export async function translateAdminSrt(
-  file: File
+  file: File,
+  lang: string = "zh"
 ): Promise<{ cues: SrtCue[]; srt: string }> {
   const form = new FormData();
   form.append("subtitle", file);
+  form.append("lang", lang);
   const res = await fetch(`${API_URL}/admin/translate-srt`, {
     method: "POST",
     headers: authHeaders(),
@@ -192,7 +194,8 @@ export interface DubJob {
 export async function startDubJob(
   url: string,
   movieId: number,
-  seconds: number
+  seconds: number,
+  lang: string = "zh"
 ): Promise<DubJob> {
   const res = await fetch(`${API_URL}/admin/dub-jobs`, {
     method: "POST",
@@ -201,7 +204,7 @@ export async function startDubJob(
       "Content-Type": "application/json",
       Accept: "application/json",
     },
-    body: JSON.stringify({ url, movie_id: movieId, seconds }),
+    body: JSON.stringify({ url, movie_id: movieId, seconds, lang }),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.message || "Could not start the dub job.");

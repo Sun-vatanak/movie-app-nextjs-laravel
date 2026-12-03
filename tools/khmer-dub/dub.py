@@ -92,6 +92,38 @@ def run(cmd, **kw):
     subprocess.run(cmd, check=True, **kw)
 
 
+def download_video(url, work, sub_langs):
+    """Download with yt-dlp. Some sites (YouTube) block plain downloads,
+    so retry with the user's browser cookies (Chrome, then Safari)."""
+    base = ytdlp_cmd() + [
+        "-f", "mp4/best",
+        "-o", os.path.join(work, "video.%(ext)s"),
+        "--write-subs", "--write-auto-subs",
+        "--sub-langs", sub_langs,
+        "--sub-format", "srt/vtt/best",
+        "--convert-subs", "srt",
+    ]
+    for cookies in (None, "chrome", "safari"):
+        cmd = list(base)
+        if cookies:
+            cmd += ["--cookies-from-browser", cookies]
+        cmd.append(url)
+        print("+", " ".join(str(c) for c in cmd))
+        proc = subprocess.run(cmd)
+        videos = [f for f in glob.glob(os.path.join(work, "video.*"))
+                  if not f.endswith((".srt", ".vtt"))]
+        if proc.returncode == 0 and videos:
+            return videos[0]
+        for f in glob.glob(os.path.join(work, "video.*")):
+            try:
+                os.remove(f)
+            except OSError:
+                pass
+        if cookies is None:
+            print("Plain download did not work - retrying with browser cookies...")
+    sys.exit("The download failed - the site may be blocking downloads. Try again, or use a direct video file link.")
+
+
 def parse_srt(path):
     """Return a list of {start, end, text} in seconds."""
     raw = open(path, encoding="utf-8-sig").read()
@@ -118,6 +150,7 @@ def run_pipeline():
     ap.add_argument("--srt", default=None, help="Chinese subtitle .srt file (skip if the site provides subtitles)")
     ap.add_argument("--seconds", type=int, default=90, help="Trailer length in seconds (default 90)")
     ap.add_argument("--full", action="store_true", help="Dub the whole video: the length follows the video itself")
+    ap.add_argument("--lang", choices=["zh", "en"], default="zh", help="Original subtitle language of the video: zh (Chinese) or en (English)")
     ap.add_argument("--out", default="trailer_khmer.mp4", help="Output file (default trailer_khmer.mp4)")
     ap.add_argument("--replace-audio", action="store_true", help="Replace the original audio instead of mixing it quietly underneath")
     ap.add_argument("--progress", default=None, help="Write JSON progress to this file (used by the admin panel)")
@@ -131,26 +164,15 @@ def run_pipeline():
 
     # ---- 1. Download video + catch Chinese subtitles -------------------
     progress("downloading")
-    run(ytdlp_cmd() + [
-        "-f", "mp4/best",
-        "-o", os.path.join(work, "video.%(ext)s"),
-        "--write-subs", "--write-auto-subs",
-        "--sub-langs", "zh-Hans,zh-Hant,zh,zh-CN,zh-TW",
-        "--sub-format", "srt/vtt/best",
-        "--convert-subs", "srt",
-        args.url,
-    ])
-    videos = [f for f in glob.glob(os.path.join(work, "video.*"))
-              if not f.endswith((".srt", ".vtt"))]
-    if not videos:
-        sys.exit("Download failed: no video file was produced.")
-    video = videos[0]
+    sub_langs = "en,en-US,en-GB,en-orig,en.*" if args.lang == "en" else "zh-Hans,zh-Hant,zh,zh-CN,zh-TW"
+    video = download_video(args.url, work, sub_langs)
 
     srt_path = args.srt
     if not srt_path:
         subs = sorted(glob.glob(os.path.join(work, "*.srt")))
         if not subs:
-            sys.exit("No Chinese subtitles were found for this video. "
+            label = "English" if args.lang == "en" else "Chinese"
+            sys.exit(f"No {label} subtitles were found for this video. "
                      "Download the subtitle yourself and pass it with --srt.")
         srt_path = subs[0]
     print("Subtitle file:", srt_path)
@@ -182,7 +204,7 @@ def run_pipeline():
 
     # ---- 2. Translate Chinese -> Khmer ---------------------------------
     from deep_translator import GoogleTranslator
-    translator = GoogleTranslator(source="zh-CN", target="km")
+    translator = GoogleTranslator(source="en" if args.lang == "en" else "zh-CN", target="km")
     for i, cue in enumerate(cues, 1):
         try:
             cue["km"] = translator.translate(cue["text"]) or cue["text"]
