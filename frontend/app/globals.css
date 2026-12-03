@@ -978,3 +978,58 @@ button.side-link { width: 100%; text-align: left; background: none; border: 0; c
   .categories .cat-grid { flex: 1; }
   .categories .cat-tile { aspect-ratio: auto; height: 100%; }
 }
+
+/* ---------- Home page: Nexify dark (like the reference) ----------
+   Scoped to the home page only: a deep navy-teal screen, teal accent,
+   dark panels instead of white boxes, and sections unboxed on the
+   background. Other pages keep the normal light/dark theme. */
+.home-dark {
+  --bg: #08131c;
+  --surface: #0e2231;
+  --surface-soft: #122a3c;
+  --text: #e9f2f6;
+  --muted: #8fa6b3;
+  --border: rgba(255, 255, 255, 0.08);
+  --accent: #14b8a6;
+  --accent-bright: #2dd4bf;
+  --accent-dark: #5eead4;
+  --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  color: var(--text);
+}
+.home-dark::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; background: #08131c;
+}
+.home-dark .topbar { background: transparent; border-color: transparent; box-shadow: none; }
+html[data-theme="dark"] .home-dark .topbar { background: transparent; border-color: transparent; box-shadow: none; }
+.home-dark .search { color: var(--text); }
+.home-dark .search::placeholder { color: var(--muted); }
+.home-dark .box.section { background: transparent; border-color: transparent; box-shadow: none; padding-left: 0; padding-right: 0; }
+.home-dark .categories { background: linear-gradient(160deg, rgba(45, 212, 191, 0.16), rgba(14, 34, 49, 0.85) 55%); }
+.home-dark .card { background: transparent; border-color: transparent; box-shadow: none; }
+.home-dark .card-body { padding: 10px 2px 0; }
+.home-dark .chip { background: #10222f; border-color: rgba(255, 255, 255, 0.08); color: var(--text); }
+.home-dark .list-btn {
+  background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.14);
+  color: var(--text); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+.home-dark .side-link-active { background: rgba(45, 212, 191, 0.18); color: #5eead4; }
+.home-dark .profile-chip { background: #10222f; border-color: rgba(255, 255, 255, 0.08); }
+.home-dark .tabbar { background: rgba(10, 22, 32, 0.75); border-color: rgba(255, 255, 255, 0.12); }
+.home-dark .tab-item { color: #8fa6b3; }
+.home-dark .tab-item-active { background: rgba(45, 212, 191, 0.22); color: #5eead4; }
+
+/* ---------- Continue Watching: exact Nexify mosaic (6 cards) ---------- */
+.continue-times { bottom: 16px; }
+.continue-progress {
+  left: 10px; right: 10px; bottom: 7px; height: 4px;
+  border-radius: 999px; overflow: hidden;
+}
+@media (min-width: 901px) {
+  .continue-row-6 { grid-template-columns: repeat(10, minmax(0, 1fr)); }
+  .continue-row-6 .continue-card:nth-child(1),
+  .continue-row-6 .continue-card:nth-child(2) { grid-column: span 3; }
+  .continue-row-6 .continue-card:nth-child(3),
+  .continue-row-6 .continue-card:nth-child(4),
+  .continue-row-6 .continue-card:nth-child(5) { grid-column: span 2; }
+  .continue-row-6 .continue-card-big { grid-column: 7 / 11; grid-row: 1 / span 2; }
+}

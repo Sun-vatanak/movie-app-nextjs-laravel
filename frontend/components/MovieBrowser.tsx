@@ -88,7 +88,7 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
     return list;
   }, [movies, view, genre, query, myList, downloaded]);
 
-  const continueWatching = useMemo(() => movies.slice(0, 5), [movies]);
+  const continueWatching = useMemo(() => movies.slice(0, 6), [movies]);
 
   const browseTitle = query
     ? `Results for “${query}”`
@@ -119,7 +119,7 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
   };
 
   return (
-    <div className="shell">
+    <div className="shell home-dark">
       {/* ---------- Sidebar (white box) ---------- */}
       <aside className="sidebar box">
         <div className="brand">
@@ -284,7 +284,7 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
                 <h2>Continue Watching</h2>
                 <span className="view-all-static">View all</span>
               </div>
-              <div className="continue-row">
+              <div className={continueWatching.length >= 6 ? "continue-row continue-row-6" : "continue-row"}>
                 {continueWatching.map((movie, i) => {
                   const pct = progressFor(movie.id);
                   const elapsed = (movie.runtime * pct) / 100;
