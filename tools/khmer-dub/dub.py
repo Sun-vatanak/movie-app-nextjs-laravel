@@ -93,8 +93,10 @@ def run(cmd, **kw):
 
 
 def download_video(url, work, sub_langs):
-    """Download with yt-dlp. Some sites (YouTube) block plain downloads,
-    so retry with the user's browser cookies (Chrome, then Safari)."""
+    """Download with yt-dlp. YouTube blocks plain downloads more and
+    more, so try several routes: different player clients, a cookies.txt
+    file if the user exported one, then browser cookies (Brave first -
+    that is this Mac's browser - then Chrome, then Safari)."""
     base = ytdlp_cmd() + [
         "-f", "mp4/best",
         "-o", os.path.join(work, "video.%(ext)s"),
@@ -103,11 +105,23 @@ def download_video(url, work, sub_langs):
         "--sub-format", "srt/vtt/best",
         "--convert-subs", "srt",
     ]
-    for cookies in (None, "chrome", "safari"):
-        cmd = list(base)
-        if cookies:
-            cmd += ["--cookies-from-browser", cookies]
-        cmd.append(url)
+    attempts = [
+        ("plain", []),
+        ("android/ios app player", ["--extractor-args", "youtube:player_client=android,ios"]),
+        ("embedded player", ["--extractor-args", "youtube:player_client=web_embedded,mweb"]),
+    ]
+    for cookies_file in (os.path.expanduser("~/cookies.txt"),
+                         os.path.expanduser("~/Downloads/cookies.txt")):
+        if os.path.isfile(cookies_file):
+            attempts.append(("cookies.txt file", ["--cookies", cookies_file]))
+            break
+    attempts += [
+        ("brave cookies", ["--cookies-from-browser", "brave"]),
+        ("chrome cookies", ["--cookies-from-browser", "chrome"]),
+        ("safari cookies", ["--cookies-from-browser", "safari"]),
+    ]
+    for label, extra in attempts:
+        cmd = base + extra + [url]
         print("+", " ".join(str(c) for c in cmd))
         proc = subprocess.run(cmd)
         videos = [f for f in glob.glob(os.path.join(work, "video.*"))
@@ -119,9 +133,10 @@ def download_video(url, work, sub_langs):
                 os.remove(f)
             except OSError:
                 pass
-        if cookies is None:
-            print("Plain download did not work - retrying with browser cookies...")
-    sys.exit("The download failed - the site may be blocking downloads. Try again, or use a direct video file link.")
+        print(f"The {label} route did not work - trying the next one...")
+    sys.exit("The download failed - the site blocked every route. "
+             "Export your YouTube cookies to a cookies.txt file (see the AI Tools help) and try again, "
+             "or use a direct video file link.")
 
 
 def parse_srt(path):
