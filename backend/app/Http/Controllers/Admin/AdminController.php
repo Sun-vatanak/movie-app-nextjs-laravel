@@ -425,6 +425,134 @@ class AdminController extends Controller
         return response()->json(['id' => $id, 'status' => 'running', 'step' => 'starting']);
     }
 
+    /** POST /api/admin/dub-jobs/local  (multipart or fields)
+     *  Same one-process Khmer dub, but for a video file the user already
+     *  has: either an uploaded file, or a path on this Mac (best for
+     *  very large files). An optional subtitle (.srt) can be uploaded;
+     *  without one, the tool listens to the sound and makes subtitles
+     *  itself (speech-to-text). Poll dubJob() for progress. */
+    public function localDubJob(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'movie_id' => ['required', 'exists:movies,id'],
+            'seconds' => ['nullable', 'integer', 'in:0,60,90,120'],
+            'lang' => ['nullable', 'string', 'in:zh,en'],
+            'video_path' => ['nullable', 'string'],
+            'srt_path' => ['nullable', 'string'],
+            'video' => ['nullable', 'file', 'max:5120000'],
+            'subtitle' => ['nullable', 'file', 'max:10240'],
+        ]);
+
+        $script = null;
+        foreach ([
+            env('DUB_TOOL_PATH'),
+            base_path('../../movie-app-nextjs-laravel/tools/khmer-dub/dub.py'),
+            base_path('tools/khmer-dub/dub.py'),
+        ] as $candidate) {
+            if ($candidate && is_file($candidate)) {
+                $script = $candidate;
+                break;
+            }
+        }
+        if (!$script) {
+            return response()->json(['message' => 'The dub tool (tools/khmer-dub/dub.py) was not found on this computer.'], 422);
+        }
+
+        $python = null;
+        $check = 'import importlib.util,sys; sys.exit(0 if all(importlib.util.find_spec(m) for m in ["yt_dlp","deep_translator","voxcpm","soundfile","numpy"]) else 1)';
+        foreach (['/opt/homebrew/bin/python3', '/opt/homebrew/bin/python3.13', '/opt/homebrew/bin/python3.12', '/usr/local/bin/python3', '/usr/bin/python3', 'python3'] as $candidate) {
+            if ($candidate !== 'python3' && !is_executable($candidate)) {
+                continue;
+            }
+            $code = 1;
+            exec(escapeshellarg($candidate) . ' -c ' . escapeshellarg($check) . ' 2>/dev/null', $unused, $code);
+            if ($code === 0) {
+                $python = $candidate;
+                break;
+            }
+        }
+        if (!$python) {
+            return response()->json(['message' => 'The dub tools are not installed yet. Open Terminal and run: pip3 install yt-dlp deep-translator voxcpm soundfile numpy curl-cffi - then press Start again.'], 422);
+        }
+        $hasFfmpeg = false;
+        foreach (['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg'] as $candidate) {
+            if (is_executable($candidate)) {
+                $hasFfmpeg = true;
+                break;
+            }
+        }
+        if (!$hasFfmpeg) {
+            return response()->json(['message' => 'ffmpeg is not installed yet. Open Terminal and run: brew install ffmpeg - then press Start again.'], 422);
+        }
+
+        $id = Str::random(12);
+        $dir = storage_path('app/dub-jobs/' . $id);
+        @mkdir($dir, 0777, true);
+
+        // The video: an uploaded file, or a path on this Mac.
+        $videoFile = null;
+        if ($request->hasFile('video')) {
+            $ext = strtolower($request->file('video')->getClientOriginalExtension() ?: 'mp4');
+            $videoFile = $dir . '/input.' . preg_replace('/[^a-z0-9]/', '', $ext);
+            $request->file('video')->move($dir, basename($videoFile));
+        } elseif (!empty($data['video_path'])) {
+            if (!is_file($data['video_path'])) {
+                return response()->json(['message' => 'Video file not found on this Mac: ' . $data['video_path']], 422);
+            }
+            $videoFile = $data['video_path'];
+        }
+        if (!$videoFile) {
+            return response()->json(['message' => 'Choose a video file, or paste its path on this Mac.'], 422);
+        }
+
+        // The subtitle (optional): uploaded, a path, or none (the tool
+        // then makes subtitles from the sound itself).
+        $srtFile = null;
+        if ($request->hasFile('subtitle')) {
+            $srtFile = $dir . '/input.srt';
+            $request->file('subtitle')->move($dir, 'input.srt');
+        } elseif (!empty($data['srt_path'])) {
+            if (!is_file($data['srt_path'])) {
+                return response()->json(['message' => 'Subtitle file not found on this Mac: ' . $data['srt_path']], 422);
+            }
+            $srtFile = $data['srt_path'];
+        }
+
+        file_put_contents($dir . '/job.json', json_encode([
+            'id' => $id,
+            'movie_id' => (int) $data['movie_id'],
+            'url' => 'file:' . $videoFile,
+            'seconds' => (int) ($data['seconds'] ?? 90),
+            'quality' => 0,
+            'attached' => false,
+        ]));
+
+        $cmd = sprintf(
+            'cd %s && nohup %s %s --file %s --seconds %d --out %s --progress %s%s%s%s > %s 2>&1 < /dev/null &',
+            escapeshellarg($dir),
+            escapeshellarg($python),
+            escapeshellarg($script),
+            escapeshellarg($videoFile),
+            (int) ($data['seconds'] ?? 90),
+            escapeshellarg($dir . '/trailer_khmer.mp4'),
+            escapeshellarg($dir . '/progress.json'),
+            (int) ($data['seconds'] ?? 90) === 0 ? ' --full' : '',
+            ($data['lang'] ?? 'zh') === 'en' ? ' --lang en' : '',
+            $srtFile ? ' --srt ' . escapeshellarg($srtFile) : '',
+            escapeshellarg($dir . '/log.txt')
+        );
+        $proc = proc_open($cmd, [
+            0 => ['file', '/dev/null', 'r'],
+            1 => ['file', $dir . '/log.txt', 'a'],
+            2 => ['file', $dir . '/log.txt', 'a'],
+        ], $pipes);
+        if (is_resource($proc)) {
+            proc_close($proc);
+        }
+
+        return response()->json(['id' => $id, 'status' => 'running', 'step' => 'starting']);
+    }
+
     /** GET /api/admin/dub-jobs/{id}
      *  Progress of a dub job. When it finishes, the trailer is attached
      *  to the movie automatically. */
@@ -456,7 +584,14 @@ class AdminController extends Controller
             $file = $dir . '/trailer_khmer.mp4';
             if (is_file($file)) {
                 $relative = 'videos/dubbed-' . $id . '.mp4';
-                Storage::disk('public')->put($relative, (string) file_get_contents($file));
+                // Stream-copy, never load the whole file into memory:
+                // a 1-8 hour video is gigabytes and file_get_contents
+                // would exhaust PHP's memory on attach.
+                $dest = Storage::disk('public')->path($relative);
+                @mkdir(dirname($dest), 0777, true);
+                if (!@copy($file, $dest)) {
+                    Storage::disk('public')->put($relative, (string) file_get_contents($file));
+                }
                 $movie = Movie::find($job['movie_id'] ?? 0);
                 if ($movie) {
                     $movie->video_url = url('/storage/' . $relative);

@@ -15,6 +15,7 @@ import {
   renameAdminGenre,
   fetchDubJob,
   startDubJob,
+  startLocalDubJob,
   saveAdminMovie,
   translateAdminSrt,
   updateAdminUserRole,
@@ -92,6 +93,10 @@ export default function AdminDashboard() {
   const [pipeSeconds, setPipeSeconds] = useState("0");
   const [pipeLang, setPipeLang] = useState("zh");
   const [pipeQuality, setPipeQuality] = useState("1080");
+  const [pipeSource, setPipeSource] = useState("link");
+  const [ownVideoFile, setOwnVideoFile] = useState<File | null>(null);
+  const [ownVideoPath, setOwnVideoPath] = useState("");
+  const [ownSrtFile, setOwnSrtFile] = useState<File | null>(null);
   const [pipeError, setPipeError] = useState("");
   const [jobId, setJobId] = useState<string | null>(null);
   const [jobStartedAt, setJobStartedAt] = useState<number | null>(null);
@@ -146,7 +151,13 @@ export default function AdminDashboard() {
     setJobStartedAt(Date.now());
     setElapsed(0);
     try {
-      const j = await startDubJob(pipeUrl.trim(), Number(pipeMovieId), Number(pipeSeconds), pipeLang, Number(pipeQuality));
+      const j = pipeSource === "file"
+        ? await startLocalDubJob(Number(pipeMovieId), Number(pipeSeconds), pipeLang, {
+            videoFile: ownVideoFile,
+            videoPath: ownVideoPath.trim(),
+            srtFile: ownSrtFile,
+          })
+        : await startDubJob(pipeUrl.trim(), Number(pipeMovieId), Number(pipeSeconds), pipeLang, Number(pipeQuality));
       setJob(j);
       setJobId(j.id);
     } catch (e) {
@@ -639,9 +650,23 @@ export default function AdminDashboard() {
 
           <div className="tool-card">
             <h3>Khmer Dub - one process 🎙️</h3>
-            <p className="meta">Paste a video link, choose the movie, press Start. One process does everything: download the video, catch the original subtitles (Chinese or English), translate them to Khmer, let VoxCPM2 speak them, mix the voice in, and attach it to the movie. Only download videos you have the right to use.</p>
+            <p className="meta">Paste a video link - or use your own video file - choose the movie, press Start. One process does everything: get the video, catch the original subtitles (Chinese or English; if a video has none, it listens to the sound and makes them), translate them to Khmer, let VoxCPM2 speak them, mix the voice in, and attach it to the movie. Only use videos you have the right to use.</p>
             <div className="tool-row">
-              <input type="text" placeholder="Video page or file link (YouTube, Bilibili, mp4...)" value={pipeUrl} onChange={(e) => setPipeUrl(e.target.value)} aria-label="Video link" />
+              <select value={pipeSource} onChange={(e) => setPipeSource(e.target.value)} aria-label="Video source">
+                <option value="link">Source: Video link</option>
+                <option value="file">Source: My video file</option>
+              </select>
+              {pipeSource === "link" ? (
+                <input type="text" placeholder="Video page or file link (YouTube, Bilibili, mp4...)" value={pipeUrl} onChange={(e) => setPipeUrl(e.target.value)} aria-label="Video link" />
+              ) : (
+                <>
+                  <input type="file" accept="video/*,.mkv,.mp4,.mov,.webm,.avi" onChange={(e) => setOwnVideoFile(e.target.files?.[0] ?? null)} aria-label="Your video file" />
+                  <input type="text" placeholder="...or the file path on this Mac (best for big files), e.g. /Users/you/Desktop/movie.mp4" value={ownVideoPath} onChange={(e) => setOwnVideoPath(e.target.value)} aria-label="Video file path on this Mac" />
+                  <label className="meta">Subtitle (.srt, optional)
+                    <input type="file" accept=".srt" onChange={(e) => setOwnSrtFile(e.target.files?.[0] ?? null)} aria-label="Subtitle file (optional)" />
+                  </label>
+                </>
+              )}
               <select value={pipeMovieId} onChange={(e) => setPipeMovieId(e.target.value)} aria-label="Movie">
                 <option value="">Choose a movie…</option>
                 {movies.map((m) => (<option key={m.id} value={m.id}>{m.title}</option>))}
@@ -656,17 +681,18 @@ export default function AdminDashboard() {
                 <option value="zh">Subtitles: Chinese</option>
                 <option value="en">Subtitles: English</option>
               </select>
-              <select value={pipeQuality} onChange={(e) => setPipeQuality(e.target.value)} aria-label="Video quality">
+              {pipeSource === "link" && (<select value={pipeQuality} onChange={(e) => setPipeQuality(e.target.value)} aria-label="Video quality">
                 <option value="2160">Quality: 4K (2160p)</option>
                 <option value="1440">Quality: 1440p (2K)</option>
                 <option value="1080">Quality: 1080p</option>
                 <option value="720">Quality: 720p</option>
                 <option value="480">Quality: 480p</option>
                 <option value="0">Quality: Best available</option>
-              </select>
-              <button className="primary-btn" disabled={!pipeUrl.trim() || !pipeMovieId || job?.status === "running"} onClick={onStartDub}>{job?.status === "running" ? (<><span className="spinner" /> Working…</>) : "Start - make Khmer version"}</button>
+              </select>)}
+              <button className="primary-btn" disabled={(pipeSource === "link" ? !pipeUrl.trim() : !ownVideoFile && !ownVideoPath.trim()) || !pipeMovieId || job?.status === "running"} onClick={onStartDub}>{job?.status === "running" ? (<><span className="spinner" /> Working…</>) : "Start - make Khmer version"}</button>
             </div>
             {!pipeMovieId && <p className="meta"><strong>Choose a movie first</strong> - the Start button unlocks when a movie is picked.</p>}
+            <p className="meta">Full video works for 1-8 hour videos too. The voice step takes roughly 15 seconds per subtitle line, so a 1-hour video can take a few hours and an 8-hour one runs overnight - leave the Mac on, press Start once, and if it ever stops, press Start again with the same video: it resumes where it left off instead of starting over.</p>
             {pipeError && <p className="form-error">{pipeError}</p>}
             {job && (
               <div className="job-status">

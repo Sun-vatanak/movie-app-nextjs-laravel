@@ -212,6 +212,33 @@ export async function startDubJob(
   return data;
 }
 
+/** Start the Khmer dub for a video file the user already has (an
+ *  uploaded file, or a path on this Mac for very large files). The
+ *  subtitle file is optional - without it the tool makes subtitles
+ *  from the sound itself. */
+export async function startLocalDubJob(
+  movieId: number,
+  seconds: number,
+  lang: string,
+  opts: { videoFile?: File | null; videoPath?: string; srtFile?: File | null }
+): Promise<DubJob> {
+  const form = new FormData();
+  form.append("movie_id", String(movieId));
+  form.append("seconds", String(seconds));
+  form.append("lang", lang);
+  if (opts.videoFile) form.append("video", opts.videoFile);
+  if (opts.videoPath) form.append("video_path", opts.videoPath);
+  if (opts.srtFile) form.append("subtitle", opts.srtFile);
+  const res = await fetch(`${API_URL}/admin/dub-jobs/local`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: form,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "Could not start the dub job.");
+  return data;
+}
+
 export async function fetchDubJob(id: string): Promise<DubJob> {
   const res = await fetch(`${API_URL}/admin/dub-jobs/${id}`, {
     headers: authHeaders(),

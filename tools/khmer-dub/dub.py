@@ -31,6 +31,7 @@ Notes:
 
 import argparse
 import glob
+import hashlib
 import json
 import os
 import re
@@ -52,6 +53,24 @@ def progress(step, detail=""):
     try:
         with open(PROGRESS_FILE, "w", encoding="utf-8") as f:
             json.dump({"step": step, "detail": str(detail)}, f)
+    except Exception:
+        pass
+
+
+def _load_json(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def _save_json(path, data):
+    try:
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False)
+        os.replace(tmp, path)
     except Exception:
         pass
 
@@ -139,6 +158,57 @@ def pot_provider_active():
             return True
     except OSError:
         return False
+
+
+def transcribe_audio(video_path, work, lang, model_size="medium", limit_seconds=None):
+    """No subtitles anywhere: listen to the sound and make them
+    (faster-whisper speech-to-text). Returns the .srt path."""
+    try:
+        from faster_whisper import WhisperModel
+    except ImportError:
+        sys.exit("This video has no subtitles, so the tool must listen to "
+                 "the sound - that needs one more install. In Terminal run: "
+                 "/opt/homebrew/bin/python3.13 -m pip install faster-whisper "
+                 "- then run it again.")
+    if not FFMPEG:
+        sys.exit("ffmpeg is not installed. In Terminal run: brew install ffmpeg")
+    progress("downloading", "speech-to-text: extracting the sound")
+    audio = os.path.join(work, "audio16k.wav")
+    cmd = [FFMPEG, "-y", "-i", video_path]
+    if limit_seconds:
+        cmd += ["-t", str(limit_seconds)]
+    cmd += ["-vn", "-ac", "1", "-ar", "16000", audio]
+    run(cmd)
+    print(f"Listening to the sound and writing subtitles (Whisper {model_size}) - "
+          "the first time downloads the speech model, and long videos take a while...")
+    progress("downloading", "speech-to-text: listening")
+    model = WhisperModel(model_size, device="cpu", compute_type="int8")
+    segments, _info = model.transcribe(
+        audio, language=("zh" if lang == "zh" else "en"), vad_filter=True)
+
+    def ts(sec):
+        ms = int(round(sec * 1000))
+        h, ms = divmod(ms, 3600000)
+        m, ms = divmod(ms, 60000)
+        s2, ms = divmod(ms, 1000)
+        return f"{h:02d}:{m:02d}:{s2:02d},{ms:03d}"
+
+    srt_path = os.path.join(work, "transcribed.srt")
+    n = 0
+    with open(srt_path, "w", encoding="utf-8") as f:
+        for seg in segments:
+            text = (seg.text or "").strip()
+            if not text:
+                continue
+            n += 1
+            f.write(f"{n}\n{ts(seg.start)} --> {ts(seg.end)}\n{text}\n\n")
+            if n % 50 == 0:
+                print(f"  ...{n} subtitle lines so far")
+                progress("downloading", f"speech-to-text: {n} lines")
+    if n == 0:
+        sys.exit("Speech-to-text found no speech in this video.")
+    print(f"Speech-to-text made {n} subtitle lines.")
+    return srt_path
 
 
 def download_video(url, work, quality=1080):
@@ -298,7 +368,9 @@ def parse_srt(path):
 
 def run_pipeline():
     ap = argparse.ArgumentParser(description="Make a Khmer-voiced trailer.")
-    ap.add_argument("--url", required=True, help="Video page (YouTube, Bilibili, ...) or a direct video file link")
+    ap.add_argument("--url", default=None, help="Video page (YouTube, Bilibili, ...) or a direct video file link")
+    ap.add_argument("--file", default=None, help="A video file already on this computer (no download)")
+    ap.add_argument("--asr-model", default="medium", help="Whisper model for speech-to-text when a video has no subtitles (tiny, base, small, medium, large-v3)")
     ap.add_argument("--srt", default=None, help="Chinese subtitle .srt file (skip if the site provides subtitles)")
     ap.add_argument("--seconds", type=int, default=90, help="Trailer length in seconds (default 90)")
     ap.add_argument("--full", action="store_true", help="Dub the whole video: the length follows the video itself")
@@ -308,9 +380,29 @@ def run_pipeline():
     ap.add_argument("--replace-audio", action="store_true", help="Replace the original audio instead of mixing it quietly underneath")
     ap.add_argument("--progress", default=None, help="Write JSON progress to this file (used by the admin panel)")
     args = ap.parse_args()
+    if not args.url and not args.file:
+        ap.error("give --url or --file")
 
     global PROGRESS_FILE
     PROGRESS_FILE = args.progress
+
+    # Long-video resume files, in a fixed folder keyed by the video URL
+    # (NOT in the temp work dir, which is deleted, and NOT next to the
+    # output, which the admin panel puts in a new job folder on every
+    # Start): if a 1-8 hour job is interrupted (Mac sleeps, Terminal
+    # closed, crash), running the same video again - Start button or
+    # Terminal - picks up where it stopped instead of starting over.
+    # Deleted automatically when the mix succeeds.
+    resume_key = hashlib.sha1(f"{args.url or args.file}|{args.lang}".encode()).hexdigest()[:16]
+    resume_dir = os.path.expanduser(f"~/.khmer-dub-resume/{resume_key}")
+    os.makedirs(resume_dir, exist_ok=True)
+    state_path = os.path.join(resume_dir, "state.json")
+    dub_wav_path = os.path.join(resume_dir, "dub.wav")
+    ref_path = os.path.join(resume_dir, "reference.wav")
+    resume_state = _load_json(state_path) or {}
+    # A stale state from a different video must not be reused.
+    if resume_state.get("key") != resume_key:
+        resume_state = {}
 
     work = tempfile.mkdtemp(prefix="khmer-dub-")
     print("Working in", work)
@@ -324,28 +416,45 @@ def run_pipeline():
                  "Nothing was downloaded - wait a few minutes and try again.")
     print("Translation check: OK")
 
-    # ---- 1. Download video + catch Chinese subtitles -------------------
+    # ---- 1. Get the video + catch its subtitles -------------------------
     progress("downloading")
-    print("PO token provider:", "active" if pot_provider_active() else "not running")
-    sub_langs = "en,en-US,en-GB,en-orig,en.*" if args.lang == "en" else "zh-Hans,zh-Hant,zh,zh-CN,zh-TW"
-    video = download_video(args.url, work, args.quality)
-    if not args.srt:
-        ok = download_subtitles(args.url, work, sub_langs)
-        if not ok:
-            other = "zh" if args.lang == "en" else "en"
-            other_langs = ("en,en-US,en-GB,en-orig,en.*" if other == "en"
-                           else "zh-Hans,zh-Hant,zh,zh-CN,zh-TW")
-            print("No subtitles in the chosen language - trying "
-                  + ("English" if other == "en" else "Chinese") + " subtitles instead...")
-            progress("downloading", "trying the other subtitle language")
-            ok = download_subtitles(args.url, work, other_langs)
-            if ok:
-                args.lang = other
-                src_code = "en" if other == "en" else "zh-CN"
-        if not ok:
-            sys.exit("The subtitles could not be downloaded in either language. "
-                     "YouTube may be rate-limiting (HTTP 429) - wait about 30 minutes "
-                     "without trying again, then run it once more.")
+    if args.file:
+        # The user's own video file: nothing to download.
+        if not os.path.isfile(args.file):
+            sys.exit(f"Video file not found: {args.file}")
+        video = args.file
+        print("Using your video file:", video)
+        if not args.srt:
+            sibling = os.path.splitext(args.file)[0] + ".srt"
+            if os.path.isfile(sibling):
+                args.srt = sibling
+                print("Found the subtitle file next to the video:", sibling)
+        if not args.srt:
+            args.srt = transcribe_audio(video, work, args.lang, args.asr_model,
+                                        None if args.full else args.seconds)
+    else:
+        print("PO token provider:", "active" if pot_provider_active() else "not running")
+        sub_langs = "en,en-US,en-GB,en-orig,en.*" if args.lang == "en" else "zh-Hans,zh-Hant,zh,zh-CN,zh-TW"
+        video = download_video(args.url, work, args.quality)
+        if not args.srt:
+            ok = download_subtitles(args.url, work, sub_langs)
+            if not ok:
+                other = "zh" if args.lang == "en" else "en"
+                other_langs = ("en,en-US,en-GB,en-orig,en.*" if other == "en"
+                               else "zh-Hans,zh-Hant,zh,zh-CN,zh-TW")
+                print("No subtitles in the chosen language - trying "
+                      + ("English" if other == "en" else "Chinese") + " subtitles instead...")
+                progress("downloading", "trying the other subtitle language")
+                ok = download_subtitles(args.url, work, other_langs)
+                if ok:
+                    args.lang = other
+                    src_code = "en" if other == "en" else "zh-CN"
+            if not ok:
+                print("No subtitles could be downloaded - making them from "
+                      "the sound instead (speech-to-text)...")
+                progress("downloading", "speech-to-text (no subtitles)")
+                args.srt = transcribe_audio(video, work, args.lang, args.asr_model,
+                                            None if args.full else args.seconds)
 
     srt_path = args.srt
     if not srt_path:
@@ -391,8 +500,18 @@ def run_pipeline():
     print(f"{len(cues)} subtitle lines in the trailer.")
 
     # ---- 2. Translate Chinese/English -> Khmer ---------------------------
+    # Resume: lines already translated in an earlier interrupted run
+    # (same video, same cues) are reused, not translated again.
+    saved_km = {}
+    for sc in resume_state.get("cues") or []:
+        saved_km[(sc.get("start"), sc.get("text"))] = sc.get("km")
     failures = 0
     for i, cue in enumerate(cues, 1):
+        if saved_km.get((cue["start"], cue["text"])):
+            cue["km"] = saved_km[(cue["start"], cue["text"])]
+            print(f"[{i}/{len(cues)}] (resumed) {cue['text']}  ->  {cue['km']}")
+            progress("translating", f"{i}/{len(cues)} (resumed)")
+            continue
         translated = None
         for attempt in range(2):
             translated = translate_to_khmer(cue["text"], src_code)
@@ -406,6 +525,11 @@ def run_pipeline():
             cue["km"] = cue["text"]
         print(f"[{i}/{len(cues)}] {cue['text']}  ->  {cue['km']}")
         progress("translating", f"{i}/{len(cues)}")
+    # Save the translated cues now, so a later interruption does not
+    # lose the translation work either.
+    _save_json(state_path, {"key": resume_key, "total": int(args.seconds),
+                            "cues": cues, "done": resume_state.get("done") or [],
+                            "ref_done": bool(resume_state.get("ref_done"))})
     if failures == len(cues):
         detail = "; ".join(f"{k}: {v}" for k, v in TRANSLATE_ERRORS.items()) or "no response"
         sys.exit(f"Translation to Khmer failed for every line ({detail}). "
@@ -433,14 +557,40 @@ def run_pipeline():
     model = VoxCPM.from_pretrained("openbmb/VoxCPM2", load_denoiser=False)
 
     total = int(args.seconds * SAMPLE_RATE)
-    dub_wav = os.path.join(work, "dub.wav")
+    # The voice track lives next to the output, not in the temp dir,
+    # so it survives an interrupted run and can be resumed.
+    dub_wav = dub_wav_path
+
+    # Resume only if the saved state really belongs to this same video
+    # (same cue list and same length); otherwise start the voice fresh.
+    old_cues = resume_state.get("cues") or []
+    cues_match = (len(old_cues) == len(cues) and all(
+        old_cues[j].get("start") == cues[j]["start"]
+        and old_cues[j].get("text") == cues[j]["text"]
+        for j in range(len(cues))))
+    resume_voice = bool(
+        cues_match and resume_state.get("total") == int(args.seconds)
+        and os.path.isfile(dub_wav)
+        and (resume_state.get("done") or resume_state.get("ref_done")))
+    done = set(resume_state.get("done") or []) if resume_voice else set()
+    if resume_voice:
+        print(f"Resuming voice: {len(done)}/{len(cues)} lines already spoken, "
+              "skipping them.")
+    elif os.path.isfile(dub_wav):
+        try:
+            os.remove(dub_wav)
+        except OSError:
+            pass
 
     # The voice track is written straight to disk, cue by cue (seek +
     # write; unwritten gaps stay silent). An in-memory track for an
     # 8-hour video would need ~5.5 GB of RAM - this way memory stays
     # flat at any video length.
-    track_file = sf.SoundFile(dub_wav, "w", samplerate=SAMPLE_RATE,
-                              channels=1, subtype="PCM_16")
+    if resume_voice:
+        track_file = sf.SoundFile(dub_wav, "r+")
+    else:
+        track_file = sf.SoundFile(dub_wav, "w", samplerate=SAMPLE_RATE,
+                                  channels=1, subtype="PCM_16")
 
     def place(i, cue, wav):
         wav = np.asarray(wav, dtype=np.float32).reshape(-1)
@@ -458,25 +608,55 @@ def run_pipeline():
     est = max(1, round(len(cues) * 15 / 60))
     print(f"Voice step: {len(cues)} lines - roughly {est} minutes on this Mac...")
 
+    def save_voice_state():
+        _save_json(state_path, {"key": resume_key, "total": int(args.seconds),
+                                "cues": cues, "done": sorted(done),
+                                "ref_done": bool(resume_state.get("ref_done"))})
+
+    def eta_text(done_count, started_at):
+        made = max(1, done_count)
+        avg = (time.time() - started_at) / made
+        left = max(0, (len(cues) - len(done)) * avg)
+        if left < 60:
+            return f"~{int(left)}s left"
+        if left < 3600:
+            return f"~{int(left // 60)} min left"
+        return f"~{left / 3600:.1f} h left"
+
     # One video, ONE voice: speak the longest line first, save it as the
     # reference, then clone that same voice for every other line. (With
     # no shared reference, the model invents a new speaker per line.)
     ref_i = max(range(len(cues)), key=lambda j: len(cues[j]["km"]))
     ref_cue = cues[ref_i]
-    print(f"Choosing the voice from line {ref_i + 1} (the longest line), "
-          "then cloning it for all other lines...")
-    ref_wav = place(ref_i + 1, ref_cue, model.generate(
-        text=ref_cue["km"], cfg_value=2.0, inference_timesteps=10))
-    reference = os.path.join(work, "reference.wav")
-    sf.write(reference, ref_wav, SAMPLE_RATE)
+    voice_t0 = time.time()
+    voice_made = 0
+    if ref_i in done and resume_state.get("ref_done") and os.path.isfile(ref_path):
+        print(f"Resuming: voice already cloned from line {ref_i + 1}, reusing it.")
+        reference = ref_path
+    else:
+        print(f"Choosing the voice from line {ref_i + 1} (the longest line), "
+              "then cloning it for all other lines...")
+        ref_wav = place(ref_i + 1, ref_cue, model.generate(
+            text=ref_cue["km"], cfg_value=2.0, inference_timesteps=10))
+        reference = ref_path
+        sf.write(reference, ref_wav, SAMPLE_RATE)
+        done.add(ref_i)
+        resume_state["ref_done"] = True
+        voice_made += 1
+        save_voice_state()
 
     for i, cue in enumerate(cues, 1):
-        if i - 1 == ref_i:
+        if i - 1 == ref_i or (i - 1) in done:
             continue
         wav = model.generate(text=cue["km"], cfg_value=2.0,
                              inference_timesteps=10,
                              reference_wav_path=reference)
         place(i, cue, wav)
+        done.add(i - 1)
+        voice_made += 1
+        save_voice_state()
+        progress("speaking", f"{len(done)}/{len(cues)} · "
+                 f"{eta_text(voice_made, voice_t0)}")
 
     # Pad with silence to the exact video length, then close.
     if total > 1:
@@ -497,6 +677,12 @@ def run_pipeline():
              "-filter_complex", "[0:a]volume=0.12[bg];[bg][1:a]amix=inputs=2:duration=first[a]",
              "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-shortest", args.out])
     print("Done:", args.out)
+    # Finished - the resume files are no longer needed.
+    for p in (state_path, dub_wav_path, ref_path):
+        try:
+            os.remove(p)
+        except OSError:
+            pass
     progress("done", os.path.abspath(args.out))
 
 
