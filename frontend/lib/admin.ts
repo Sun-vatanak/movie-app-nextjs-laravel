@@ -188,6 +188,7 @@ export interface DubJob {
   log?: string;
   video_url?: string | null;
   audio_url?: string | null;
+  clips?: { url: string; start: number; end: number; score: number }[];
   file_path?: string;
   file_name?: string;
   file_size?: number;
@@ -251,11 +252,17 @@ export async function startCutJob(opts: {
   start: string;
   end: string;
   aspect: string;
+  mode?: string;
+  count?: number;
+  length?: number;
 }): Promise<DubJob> {
   const form = new FormData();
   form.append("start", opts.start || "0");
   if (opts.end) form.append("end", opts.end);
   form.append("aspect", opts.aspect);
+  if (opts.mode) form.append("mode", opts.mode);
+  if (opts.count) form.append("count", String(opts.count));
+  if (opts.length) form.append("length", String(opts.length));
   if (opts.videoFile) form.append("video", opts.videoFile);
   if (opts.videoPath) form.append("video_path", opts.videoPath);
   const res = await fetch(`${API_URL}/admin/cut-jobs`, {

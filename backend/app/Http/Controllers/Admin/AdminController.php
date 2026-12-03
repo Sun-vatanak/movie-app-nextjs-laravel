@@ -566,7 +566,11 @@ class AdminController extends Controller
             'aspect' => ['nullable', 'string', 'in:original,vertical'],
             'video_path' => ['nullable', 'string'],
             'video' => ['nullable', 'file', 'max:6291456'],
+            'mode' => ['nullable', 'string', 'in:manual,auto'],
+            'count' => ['nullable', 'integer', 'min:1', 'max:5'],
+            'length' => ['nullable', 'integer', 'in:15,30,60,90,120'],
         ]);
+        $auto = ($data['mode'] ?? 'manual') === 'auto';
 
         $script = null;
         foreach ([
@@ -622,21 +626,38 @@ class AdminController extends Controller
         file_put_contents($dir . '/job.json', json_encode([
             'id' => $id,
             'attached' => false,
+            'mode' => $auto ? 'auto' : 'manual',
         ]));
 
-        $cmd = sprintf(
-            'cd %s && nohup %s %s --file %s --start %s --aspect %s --out %s --progress %s%s > %s 2>&1 < /dev/null &',
-            escapeshellarg($dir),
-            escapeshellarg($python),
-            escapeshellarg($script),
-            escapeshellarg($videoFile),
-            escapeshellarg(($data['start'] ?? '') !== '' ? $data['start'] : '0'),
-            escapeshellarg($data['aspect'] ?? 'original'),
-            escapeshellarg($dir . '/clip.mp4'),
-            escapeshellarg($dir . '/progress.json'),
-            !empty($data['end']) ? ' --end ' . escapeshellarg($data['end']) : '',
-            escapeshellarg($dir . '/log.txt')
-        );
+        if ($auto) {
+            $cmd = sprintf(
+                'cd %s && nohup %s %s --file %s --auto --count %d --length %d --aspect %s --outdir %s --progress %s > %s 2>&1 < /dev/null &',
+                escapeshellarg($dir),
+                escapeshellarg($python),
+                escapeshellarg($script),
+                escapeshellarg($videoFile),
+                (int) ($data['count'] ?? 3),
+                (int) ($data['length'] ?? 60),
+                escapeshellarg($data['aspect'] ?? 'original'),
+                escapeshellarg($dir),
+                escapeshellarg($dir . '/progress.json'),
+                escapeshellarg($dir . '/log.txt')
+            );
+        } else {
+            $cmd = sprintf(
+                'cd %s && nohup %s %s --file %s --start %s --aspect %s --out %s --progress %s%s > %s 2>&1 < /dev/null &',
+                escapeshellarg($dir),
+                escapeshellarg($python),
+                escapeshellarg($script),
+                escapeshellarg($videoFile),
+                escapeshellarg(($data['start'] ?? '') !== '' ? $data['start'] : '0'),
+                escapeshellarg($data['aspect'] ?? 'original'),
+                escapeshellarg($dir . '/clip.mp4'),
+                escapeshellarg($dir . '/progress.json'),
+                !empty($data['end']) ? ' --end ' . escapeshellarg($data['end']) : '',
+                escapeshellarg($dir . '/log.txt')
+            );
+        }
         $proc = proc_open($cmd, [
             0 => ['file', '/dev/null', 'r'],
             1 => ['file', $dir . '/log.txt', 'a'],
@@ -673,6 +694,35 @@ class AdminController extends Controller
             $log = implode("\n", array_slice($lines, -20));
         }
 
+        // Auto mode: publish every highlight clip from result.json.
+        if ($status === 'done' && ($job['mode'] ?? 'manual') === 'auto'
+            && empty($job['clips_published']) && is_file($dir . '/result.json')) {
+            $result = json_decode((string) file_get_contents($dir . '/result.json'), true) ?: [];
+            $clips = [];
+            foreach (($result['clips'] ?? []) as $i => $clip) {
+                $file = $dir . '/' . ($clip['file'] ?? '');
+                if (!is_file($file)) {
+                    continue;
+                }
+                $relative = 'videos/clip-' . $id . '-' . ($i + 1) . '.mp4';
+                $dest = Storage::disk('public')->path($relative);
+                @mkdir(dirname($dest), 0777, true);
+                if (@copy($file, $dest)) {
+                    $clips[] = [
+                        'url' => url('/storage/' . $relative),
+                        'start' => $clip['start'] ?? 0,
+                        'end' => $clip['end'] ?? 0,
+                        'score' => $clip['score'] ?? 0,
+                    ];
+                }
+            }
+            if ($clips) {
+                $job['clips'] = $clips;
+                $job['clips_published'] = true;
+                file_put_contents($jobFile, json_encode($job));
+            }
+        }
+
         $videoUrl = null;
         if ($status === 'done' && empty($job['attached'])) {
             $file = $dir . '/clip.mp4';
@@ -698,6 +748,7 @@ class AdminController extends Controller
             'detail' => $progress['detail'] ?? '',
             'log' => $log,
             'video_url' => $videoUrl,
+            'clips' => $job['clips'] ?? [],
         ]);
     }
 

@@ -111,6 +111,9 @@ export default function AdminDashboard() {
   const [cutStart, setCutStart] = useState("0");
   const [cutEnd, setCutEnd] = useState("");
   const [cutAspect, setCutAspect] = useState("original");
+  const [cutMode, setCutMode] = useState("manual");
+  const [cutCount, setCutCount] = useState("3");
+  const [cutLength, setCutLength] = useState("60");
   const [cutError, setCutError] = useState("");
   const [cutJob, setCutJob] = useState<DubJob | null>(null);
   const [cutJobId, setCutJobId] = useState<string | null>(null);
@@ -206,6 +209,9 @@ export default function AdminDashboard() {
         start: cutStart.trim(),
         end: cutEnd.trim(),
         aspect: cutAspect,
+        mode: cutMode,
+        count: Number(cutCount),
+        length: Number(cutLength),
       });
       setCutJob(j);
       setCutJobId(j.id);
@@ -941,22 +947,56 @@ export default function AdminDashboard() {
 
           <div className="tool-card">
             <h3>Video Cutter - for Facebook / YouTube ✂️</h3>
-            <p className="meta">Cut a clip out of a video you already have: pick the file (or paste its path on this Mac), set the start and end time, and get an MP4 ready to post. Vertical (9:16) is for Facebook Reels and YouTube Shorts. Cutting does not change who owns a video - only post videos you have the right to use.</p>
+            <p className="meta">Cut clips out of a video you already have, ready to post. Pick the times yourself, or let the AI find the best moments - it listens for the loudest, most exciting parts and watches for scene changes, then cuts the top moments for you. Vertical (9:16) is for Facebook Reels and YouTube Shorts. Cutting does not change who owns a video - only post videos you have the right to use.</p>
             <div className="tool-row">
               <input type="file" accept="video/*,.mkv,.mp4,.mov,.webm,.avi" onChange={(e) => setCutFile(e.target.files?.[0] ?? null)} aria-label="Video file to cut" />
               <input type="text" placeholder="...or the file path on this Mac" value={cutPath} onChange={(e) => setCutPath(e.target.value)} aria-label="Video file path on this Mac" />
-              <input type="text" placeholder="Start (0, 1:30, 1:02:03)" value={cutStart} onChange={(e) => setCutStart(e.target.value)} aria-label="Start time" />
-              <input type="text" placeholder="End (optional)" value={cutEnd} onChange={(e) => setCutEnd(e.target.value)} aria-label="End time" />
+              <select value={cutMode} onChange={(e) => setCutMode(e.target.value)} aria-label="Cut mode">
+                <option value="manual">I pick the times</option>
+                <option value="auto">AI picks the best moments</option>
+              </select>
+              {cutMode === "manual" ? (
+                <>
+                  <input type="text" placeholder="Start (0, 1:30, 1:02:03)" value={cutStart} onChange={(e) => setCutStart(e.target.value)} aria-label="Start time" />
+                  <input type="text" placeholder="End (optional)" value={cutEnd} onChange={(e) => setCutEnd(e.target.value)} aria-label="End time" />
+                </>
+              ) : (
+                <>
+                  <select value={cutCount} onChange={(e) => setCutCount(e.target.value)} aria-label="How many clips">
+                    <option value="1">1 clip</option>
+                    <option value="3">3 clips</option>
+                    <option value="5">5 clips</option>
+                  </select>
+                  <select value={cutLength} onChange={(e) => setCutLength(e.target.value)} aria-label="Seconds per clip">
+                    <option value="15">15 sec each</option>
+                    <option value="30">30 sec each</option>
+                    <option value="60">60 sec each</option>
+                    <option value="90">90 sec each</option>
+                    <option value="120">2 min each</option>
+                  </select>
+                </>
+              )}
               <select value={cutAspect} onChange={(e) => setCutAspect(e.target.value)} aria-label="Shape">
                 <option value="original">Shape: Original</option>
                 <option value="vertical">Shape: Vertical 9:16 (Reels / Shorts)</option>
               </select>
-              <button className="primary-btn" disabled={(!cutFile && !cutPath.trim()) || cutJob?.status === "running"} onClick={onStartCut}>{cutJob?.status === "running" ? (<><span className="spinner" /> Cutting…</>) : "Cut video"}</button>
+              <button className="primary-btn" disabled={(!cutFile && !cutPath.trim()) || cutJob?.status === "running"} onClick={onStartCut}>{cutJob?.status === "running" ? (<><span className="spinner" /> Working…</>) : cutMode === "auto" ? "Find best moments" : "Cut video"}</button>
             </div>
             {cutError && <p className="form-error">{cutError}</p>}
             {cutJob && (
               <div className="job-status">
-                <p className="job-step">{cutJob.status === "done" ? "Done ✓" : cutJob.status === "error" ? `Stopped with an error${cutJob.detail ? ` - ${cutJob.detail}` : ""}` : "Cutting…"}</p>
+                <p className="job-step">{cutJob.status === "done" ? "Done ✓" : cutJob.status === "error" ? `Stopped with an error${cutJob.detail ? ` - ${cutJob.detail}` : ""}` : cutJob.detail ? `Working… ${cutJob.detail}` : "Working…"}</p>
+                {cutJob.status === "done" && cutJob.clips && cutJob.clips.length > 0 && (
+                  <div>
+                    {cutJob.clips.map((clip, i) => (
+                      <div key={clip.url}>
+                        <p className="meta"><strong>Clip {i + 1}</strong> · {Math.floor(clip.start / 60)}:{String(Math.floor(clip.start % 60)).padStart(2, "0")} – {Math.floor(clip.end / 60)}:{String(Math.floor(clip.end % 60)).padStart(2, "0")} · excitement score {clip.score} · <a href={clip.url} download>Download</a></p>
+                        <video className="job-video" src={clip.url} controls preload="metadata" />
+                      </div>
+                    ))}
+                    <p className="meta">Best moment first. Download the ones you like and post them to Facebook or YouTube.</p>
+                  </div>
+                )}
                 {cutJob.status === "done" && cutJob.video_url && (
                   <>
                     <video className="job-video" src={cutJob.video_url} controls preload="metadata" />
