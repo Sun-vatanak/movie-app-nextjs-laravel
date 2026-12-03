@@ -40,8 +40,15 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.request
 
 SAMPLE_RATE = 48000  # VoxCPM2 output rate
+
+# The Xet download backend in newer huggingface_hub versions can crash
+# or hang while fetching large model files ("open() got an unexpected
+# keyword argument 'metadata_errors'"). Plain HTTPS downloads always
+# work, so disable Xet for everything this tool downloads.
+os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
 
 
 PROGRESS_FILE = None
@@ -160,15 +167,73 @@ def pot_provider_active():
         return False
 
 
+def _download_whisper_model(model_size):
+    """Download a faster-whisper model with plain HTTPS, file by file,
+    into ~/.cache/khmer-whisper/<size> - no Hugging Face library code
+    involved, so a broken hub/xet version cannot stop it. Returns the
+    model folder."""
+    repo = model_size if "/" in model_size else f"Systran/faster-whisper-{model_size}"
+    dest = os.path.join(os.path.expanduser("~/.cache/khmer-whisper"),
+                        model_size.replace("/", "-"))
+    os.makedirs(dest, exist_ok=True)
+    required = ["config.json", "model.bin", "tokenizer.json"]
+    optional = ["vocabulary.txt", "vocabulary.json", "preprocessor_config.json"]
+    for name in required + optional:
+        path = os.path.join(dest, name)
+        if os.path.isfile(path) and os.path.getsize(path) > 0:
+            continue
+        url = f"https://huggingface.co/{repo}/resolve/main/{name}"
+        print(f"Downloading the speech model file {name} ...")
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "khmer-dub"})
+            with urllib.request.urlopen(req) as resp, open(path + ".part", "wb") as f:
+                total = int(resp.headers.get("Content-Length") or 0)
+                got = 0
+                last_print = 0
+                while True:
+                    chunk = resp.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    got += len(chunk)
+                    if total and got - last_print >= 128 * 1024 * 1024:
+                        last_print = got
+                        print(f"  {name}: {got * 100 // total}%")
+            os.replace(path + ".part", path)
+        except Exception as e:
+            try:
+                os.remove(path + ".part")
+            except OSError:
+                pass
+            if name in required:
+                raise RuntimeError(f"Could not download the speech model file {name}: {e}")
+            # Optional files (vocabulary etc.) are fine to miss.
+    return dest
+
+
+def load_whisper(model_size):
+    """Load faster-whisper, with a plain-HTTPS fallback if the
+    Hugging Face download path fails for any reason."""
+    from faster_whisper import WhisperModel
+    try:
+        return WhisperModel(model_size, device="cpu", compute_type="int8")
+    except Exception as e:
+        print(f"Speech model download via the library failed ({e}); "
+              "downloading it directly instead...")
+        local = _download_whisper_model(model_size)
+        return WhisperModel(local, device="cpu", compute_type="int8")
+
+
 def transcribe_audio(video_path, work, lang, model_size="medium", limit_seconds=None):
     """No subtitles anywhere: listen to the sound and make them
     (faster-whisper speech-to-text). Returns the .srt path."""
     try:
-        from faster_whisper import WhisperModel
+        from faster_whisper import WhisperModel  # noqa: F401
     except ImportError:
         sys.exit("This video has no subtitles, so the tool must listen to "
                  "the sound - that needs one more install. In Terminal run: "
-                 "/opt/homebrew/bin/python3.13 -m pip install faster-whisper "
+                 "/opt/homebrew/bin/python3.13 -m pip install "
+                 "--break-system-packages faster-whisper "
                  "- then run it again.")
     if not FFMPEG:
         sys.exit("ffmpeg is not installed. In Terminal run: brew install ffmpeg")
@@ -182,9 +247,18 @@ def transcribe_audio(video_path, work, lang, model_size="medium", limit_seconds=
     print(f"Listening to the sound and writing subtitles (Whisper {model_size}) - "
           "the first time downloads the speech model, and long videos take a while...")
     progress("downloading", "speech-to-text: listening")
-    model = WhisperModel(model_size, device="cpu", compute_type="int8")
+    model = load_whisper(model_size)
+    # Feed the sound as raw samples, NOT as a file path: faster-whisper
+    # decodes file paths with PyAV, and mismatched PyAV versions crash
+    # there ("open() got an unexpected keyword argument
+    # 'metadata_errors'"). Reading the WAV with soundfile (already a
+    # dependency) skips PyAV entirely.
+    import soundfile as sf
+    samples, _sr = sf.read(audio, dtype="float32")
+    if samples.ndim > 1:
+        samples = samples[:, 0]
     segments, _info = model.transcribe(
-        audio, language=("zh" if lang == "zh" else "en"), vad_filter=True)
+        samples, language=("zh" if lang == "zh" else "en"), vad_filter=True)
 
     def ts(sec):
         ms = int(round(sec * 1000))
