@@ -34,6 +34,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -52,6 +53,38 @@ def progress(step, detail=""):
             json.dump({"step": step, "detail": str(detail)}, f)
     except Exception:
         pass
+
+
+def find_tool(name):
+    """Find an external tool even when PATH is thin (the admin panel
+    starts this script from PHP, whose PATH is minimal)."""
+    found = shutil.which(name)
+    if found:
+        return found
+    for cand in (f"/opt/homebrew/bin/{name}", f"/usr/local/bin/{name}"):
+        if os.path.isfile(cand) and os.access(cand, os.X_OK):
+            return cand
+    for cand in sorted(glob.glob(os.path.expanduser(f"~/Library/Python/*/bin/{name}"))):
+        if os.access(cand, os.X_OK):
+            return cand
+    return None
+
+
+def ytdlp_cmd():
+    """yt-dlp as a module of this Python if possible, else the binary."""
+    try:
+        import yt_dlp  # noqa: F401
+        return [sys.executable, "-m", "yt_dlp"]
+    except Exception:
+        pass
+    binary = find_tool("yt-dlp")
+    if binary:
+        return [binary]
+    sys.exit("yt-dlp is not installed. In Terminal run: pip3 install yt-dlp")
+
+
+FFMPEG = find_tool("ffmpeg")
+FFPROBE = find_tool("ffprobe")
 
 
 def run(cmd, **kw):
@@ -98,8 +131,7 @@ def run_pipeline():
 
     # ---- 1. Download video + catch Chinese subtitles -------------------
     progress("downloading")
-    run([
-        "yt-dlp",
+    run(ytdlp_cmd() + [
         "-f", "mp4/best",
         "-o", os.path.join(work, "video.%(ext)s"),
         "--write-subs", "--write-auto-subs",
@@ -135,7 +167,9 @@ def run_pipeline():
     # ---- Cut the trailer ----------------------------------------------
     trailer = os.path.join(work, "trailer_src.mp4")
     progress("cutting")
-    cut_cmd = ["ffmpeg", "-y", "-i", video]
+    if not FFMPEG:
+        sys.exit("ffmpeg is not installed. In Terminal run: brew install ffmpeg")
+    cut_cmd = [FFMPEG, "-y", "-i", video]
     if not args.full:
         cut_cmd += ["-t", str(args.seconds)]
     cut_cmd += ["-c:v", "libx264", "-c:a", "aac", trailer]
@@ -195,10 +229,10 @@ def run_pipeline():
     # ---- 4. Mix into the trailer ---------------------------------------
     progress("mixing")
     if args.replace_audio:
-        run(["ffmpeg", "-y", "-i", trailer, "-i", dub_wav,
+        run([FFMPEG, "-y", "-i", trailer, "-i", dub_wav,
              "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-shortest", args.out])
     else:
-        run(["ffmpeg", "-y", "-i", trailer, "-i", dub_wav,
+        run([FFMPEG, "-y", "-i", trailer, "-i", dub_wav,
              "-filter_complex", "[0:a]volume=0.12[bg];[bg][1:a]amix=inputs=2:duration=first[a]",
              "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-shortest", args.out])
     print("Done:", args.out)
@@ -207,17 +241,20 @@ def run_pipeline():
 
 def probe_duration(path):
     """Length of a media file in seconds (ffprobe, ffmpeg fallback)."""
+    if FFPROBE:
+        try:
+            out = subprocess.run(
+                [FFPROBE, "-v", "error", "-show_entries", "format=duration",
+                 "-of", "csv=p=0", path],
+                capture_output=True, text=True, timeout=60,
+            )
+            return float(out.stdout.strip())
+        except Exception:
+            pass
+    if not FFMPEG:
+        return None
     try:
-        out = subprocess.run(
-            ["ffprobe", "-v", "error", "-show_entries", "format=duration",
-             "-of", "csv=p=0", path],
-            capture_output=True, text=True, timeout=60,
-        )
-        return float(out.stdout.strip())
-    except Exception:
-        pass
-    try:
-        out = subprocess.run(["ffmpeg", "-i", path],
+        out = subprocess.run([FFMPEG, "-i", path],
                              capture_output=True, text=True, timeout=60)
         m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", out.stderr)
         if m:

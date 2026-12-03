@@ -344,12 +344,38 @@ class AdminController extends Controller
             return response()->json(['message' => 'The dub tool (tools/khmer-dub/dub.py) was not found on this computer.'], 422);
         }
 
-        $python = 'python3';
-        foreach (['/opt/homebrew/bin/python3', '/usr/local/bin/python3', '/usr/bin/python3'] as $candidate) {
-            if (is_executable($candidate)) {
+        // Pick the Python that actually has the dub packages installed,
+        // and check ffmpeg exists - fail here with a clear message
+        // instead of dying inside the background job.
+        $python = null;
+        $check = 'import importlib.util,sys; sys.exit(0 if all(importlib.util.find_spec(m) for m in ["yt_dlp","deep_translator","voxcpm","soundfile","numpy"]) else 1)';
+        foreach (['/opt/homebrew/bin/python3', '/usr/local/bin/python3', '/usr/bin/python3', 'python3'] as $candidate) {
+            if ($candidate !== 'python3' && !is_executable($candidate)) {
+                continue;
+            }
+            $code = 1;
+            exec(escapeshellarg($candidate) . ' -c ' . escapeshellarg($check) . ' 2>/dev/null', $unused, $code);
+            if ($code === 0) {
                 $python = $candidate;
                 break;
             }
+        }
+        if (!$python) {
+            return response()->json(['message' => 'The dub tools are not installed yet. Open Terminal and run: pip3 install yt-dlp deep-translator voxcpm soundfile numpy - then press Start again.'], 422);
+        }
+        $hasFfmpeg = false;
+        foreach (['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg'] as $candidate) {
+            if (is_executable($candidate)) {
+                $hasFfmpeg = true;
+                break;
+            }
+        }
+        if (!$hasFfmpeg) {
+            exec('command -v ffmpeg 2>/dev/null', $ffmpegOut, $ffmpegCode);
+            $hasFfmpeg = $ffmpegCode === 0;
+        }
+        if (!$hasFfmpeg) {
+            return response()->json(['message' => 'ffmpeg is not installed yet. Open Terminal and run: brew install ffmpeg - then press Start again.'], 422);
         }
 
         $id = Str::random(12);
