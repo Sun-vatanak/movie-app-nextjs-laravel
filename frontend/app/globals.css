@@ -979,3 +979,32 @@ button.side-link { width: 100%; text-align: left; background: none; border: 0; c
   .categories .cat-tile { aspect-ratio: auto; height: 100%; }
 }
 
+
+/* ---------- Continue Watching section only (styled like the reference) ----------
+   Scoped to this one section: dark panel, white heading, the 6-card
+   mosaic, and the inset rounded progress bar. Nothing else changes. */
+.continue-section {
+  background: #0b1a26;
+  border-color: rgba(255, 255, 255, 0.06);
+  color: #e9f2f6;
+}
+.continue-section .box-head h2 { color: #fff; }
+.continue-section .view-all-static { color: #9fb4c0; }
+.continue-section .continue-times { bottom: 16px; }
+.continue-section .continue-progress {
+  left: 10px; right: 10px; bottom: 7px; height: 4px;
+  border-radius: 999px; overflow: hidden;
+  background: rgba(255, 255, 255, 0.28);
+}
+.continue-section .continue-progress > span { background: #2dd4bf; }
+@media (min-width: 901px) {
+  .continue-section .continue-row-6 { grid-template-columns: repeat(10, minmax(0, 1fr)); }
+  .continue-section .continue-row-6 .continue-card:nth-child(1),
+  .continue-section .continue-row-6 .continue-card:nth-child(2) { grid-column: span 3; }
+  .continue-section .continue-row-6 .continue-card:nth-child(3),
+  .continue-section .continue-row-6 .continue-card:nth-child(4),
+  .continue-section .continue-row-6 .continue-card:nth-child(5) { grid-column: span 2; }
+  .continue-section .continue-row-6 .continue-card-big { grid-column: 7 / 11; grid-row: 1 / span 2; }
+  .continue-section .continue-row-6 .continue-card-big .continue-poster { height: 100%; }
+  .continue-section .continue-row-6 .continue-card-big .continue-poster img { height: 100%; aspect-ratio: auto; }
+}
