@@ -41,6 +41,9 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/cut-jobs', [AdminController::class, 'startCutJob']);
         Route::post('/download-jobs', [AdminController::class, 'startDownloadJob']);
         Route::get('/khmer-videos', [AdminController::class, 'khmerVideos']);
+        Route::post('/audio-jobs', [AdminController::class, 'startAudioJob']);
+        Route::get('/audio-jobs/{id}', [AdminController::class, 'audioJob']);
+        Route::get('/khmer-audios', [AdminController::class, 'khmerAudios']);
         Route::post('/khmer-videos/attach', [AdminController::class, 'attachKhmerVideo']);
         Route::get('/download-jobs/{id}', [AdminController::class, 'downloadJob']);
         Route::get('/cut-jobs/{id}', [AdminController::class, 'cutJob']);

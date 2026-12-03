@@ -907,6 +907,197 @@ class AdminController extends Controller
         ]);
     }
 
+    /** POST /api/admin/audio-jobs  (multipart or fields)
+     *  Audio translator: an audio file (upload, or a path on this
+     *  Mac) whose speech (Chinese or English) becomes a Khmer voice
+     *  audio file. Runs dub.py --audio in the background;
+     *  poll audioJob(), and find finished results in khmerAudios(). */
+    public function startAudioJob(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'lang' => ['nullable', 'string', 'in:zh,en'],
+            'audio_path' => ['nullable', 'string'],
+            'audio' => ['nullable', 'file', 'max:1024000'],
+        ]);
+
+        $script = null;
+        foreach ([
+            env('DUB_TOOL_PATH'),
+            base_path('../../movie-app-nextjs-laravel/tools/khmer-dub/dub.py'),
+            base_path('tools/khmer-dub/dub.py'),
+        ] as $candidate) {
+            if ($candidate && is_file($candidate)) {
+                $script = $candidate;
+                break;
+            }
+        }
+        if (!$script) {
+            return response()->json(['message' => 'The dub tool (tools/khmer-dub/dub.py) was not found on this computer.'], 422);
+        }
+        $python = null;
+        $check = 'import importlib.util,sys; sys.exit(0 if all(importlib.util.find_spec(m) for m in ["deep_translator","voxcpm","soundfile","numpy","faster_whisper"]) else 1)';
+        foreach (['/opt/homebrew/bin/python3', '/opt/homebrew/bin/python3.13', '/opt/homebrew/bin/python3.12', '/usr/local/bin/python3', '/usr/bin/python3', 'python3'] as $candidate) {
+            if ($candidate !== 'python3' && !is_executable($candidate)) {
+                continue;
+            }
+            $code = 1;
+            exec(escapeshellarg($candidate) . ' -c ' . escapeshellarg($check) . ' 2>/dev/null', $unused, $code);
+            if ($code === 0) {
+                $python = $candidate;
+                break;
+            }
+        }
+        if (!$python) {
+            return response()->json(['message' => 'The audio tools are not installed yet. Open Terminal and run: /opt/homebrew/bin/python3.13 -m pip install --break-system-packages deep-translator voxcpm soundfile numpy faster-whisper - then press Start again.'], 422);
+        }
+        $hasFfmpeg = false;
+        foreach (['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg'] as $candidate) {
+            if (is_executable($candidate)) {
+                $hasFfmpeg = true;
+                break;
+            }
+        }
+        if (!$hasFfmpeg) {
+            return response()->json(['message' => 'ffmpeg is not installed yet. Open Terminal and run: brew install ffmpeg - then press Start again.'], 422);
+        }
+
+        $id = Str::random(12);
+        $dir = storage_path('app/audio-jobs/' . $id);
+        @mkdir($dir, 0777, true);
+
+        $audioFile = null;
+        $title = null;
+        if ($request->hasFile('audio')) {
+            $ext = strtolower($request->file('audio')->getClientOriginalExtension() ?: 'mp3');
+            $title = $request->file('audio')->getClientOriginalName();
+            $audioFile = $dir . '/input.' . preg_replace('/[^a-z0-9]/', '', $ext);
+            $request->file('audio')->move($dir, basename($audioFile));
+        } elseif (!empty($data['audio_path'])) {
+            if (!is_file($data['audio_path'])) {
+                return response()->json(['message' => 'Audio file not found on this Mac: ' . $data['audio_path']], 422);
+            }
+            $audioFile = $data['audio_path'];
+            $title = basename($audioFile);
+        }
+        if (!$audioFile) {
+            return response()->json(['message' => 'Choose an audio file, or paste its path on this Mac.'], 422);
+        }
+
+        file_put_contents($dir . '/job.json', json_encode([
+            'id' => $id,
+            'title' => $title,
+            'lang' => $data['lang'] ?? 'zh',
+            'published' => false,
+            'audio_url' => null,
+        ]));
+
+        $cmd = sprintf(
+            'cd %s && nohup %s %s --audio %s --out %s --progress %s%s > %s 2>&1 < /dev/null &',
+            escapeshellarg($dir),
+            escapeshellarg($python),
+            escapeshellarg($script),
+            escapeshellarg($audioFile),
+            escapeshellarg($dir . '/khmer.mp3'),
+            escapeshellarg($dir . '/progress.json'),
+            ($data['lang'] ?? 'zh') === 'en' ? ' --lang en' : '',
+            escapeshellarg($dir . '/log.txt')
+        );
+        $proc = proc_open($cmd, [
+            0 => ['file', '/dev/null', 'r'],
+            1 => ['file', $dir . '/log.txt', 'a'],
+            2 => ['file', $dir . '/log.txt', 'a'],
+        ], $pipes);
+        if (is_resource($proc)) {
+            proc_close($proc);
+        }
+
+        return response()->json(['id' => $id, 'status' => 'running', 'step' => 'starting']);
+    }
+
+    /** GET /api/admin/audio-jobs/{id} - progress + audio URL when done. */
+    public function audioJob(string $id): JsonResponse
+    {
+        if (!preg_match('/^[A-Za-z0-9]+$/', $id)) {
+            return response()->json(['message' => 'Bad job id.'], 404);
+        }
+        $dir = storage_path('app/audio-jobs/' . $id);
+        $jobFile = $dir . '/job.json';
+        if (!is_file($jobFile)) {
+            return response()->json(['message' => 'Job not found.'], 404);
+        }
+        $job = json_decode((string) file_get_contents($jobFile), true) ?: [];
+        $progress = is_file($dir . '/progress.json')
+            ? (json_decode((string) file_get_contents($dir . '/progress.json'), true) ?: [])
+            : [];
+        $step = $progress['step'] ?? 'starting';
+        $status = $step === 'done' ? 'done' : ($step === 'error' ? 'error' : 'running');
+
+        $log = '';
+        if (is_file($dir . '/log.txt')) {
+            $lines = file($dir . '/log.txt', FILE_IGNORE_NEW_LINES) ?: [];
+            $log = implode("\n", array_slice($lines, -20));
+        }
+
+        $audioUrl = $job['audio_url'] ?? null;
+        if ($status === 'done' && empty($job['published'])) {
+            $file = $dir . '/khmer.mp3';
+            if (is_file($file)) {
+                $relative = 'audio/khmer-' . $id . '.mp3';
+                $dest = Storage::disk('public')->path($relative);
+                @mkdir(dirname($dest), 0777, true);
+                if (@copy($file, $dest)) {
+                    $audioUrl = url('/storage/' . $relative);
+                    $job['published'] = true;
+                    $job['audio_url'] = $audioUrl;
+                    file_put_contents($jobFile, json_encode($job));
+                }
+            }
+        }
+
+        return response()->json([
+            'id' => $id,
+            'status' => $status,
+            'step' => $step,
+            'detail' => $progress['detail'] ?? '',
+            'log' => $log,
+            'video_url' => null,
+            'audio_url' => $audioUrl,
+        ]);
+    }
+
+    /** GET /api/admin/khmer-audios - the finished Khmer audio list. */
+    public function khmerAudios(): JsonResponse
+    {
+        $items = [];
+        foreach (glob(storage_path('app/audio-jobs/*'), GLOB_ONLYDIR) ?: [] as $dir) {
+            $jobFile = $dir . '/job.json';
+            if (!is_file($jobFile)) {
+                continue;
+            }
+            $job = json_decode((string) file_get_contents($jobFile), true) ?: [];
+            $id = $job['id'] ?? basename($dir);
+            $relative = 'audio/khmer-' . $id . '.mp3';
+            $publicPath = Storage::disk('public')->path($relative);
+            if (!is_file($publicPath) && is_file($dir . '/khmer.mp3')) {
+                @mkdir(dirname($publicPath), 0777, true);
+                @copy($dir . '/khmer.mp3', $publicPath);
+            }
+            if (!is_file($publicPath)) {
+                continue;
+            }
+            $items[] = [
+                'job_id' => $id,
+                'title' => $job['title'] ?? 'audio',
+                'lang' => $job['lang'] ?? 'zh',
+                'audio_url' => url('/storage/' . $relative),
+                'size' => filesize($publicPath),
+                'created_at' => date('c', filemtime($jobFile)),
+            ];
+        }
+        usort($items, fn ($a, $b) => strcmp($b['created_at'], $a['created_at']));
+        return response()->json(['audios' => array_slice($items, 0, 60)]);
+    }
+
     /** GET /api/admin/dub-jobs/{id}
      *  Progress of a dub job. When it finishes, the trailer is attached
      *  to the movie automatically. */

@@ -27,9 +27,10 @@ import {
   type AdminMovie,
   type AdminUser,
   type DubJob,
-  type KhmerVideo,
-  fetchKhmerVideos,
-  attachKhmerVideo,
+  type KhmerAudio,
+  startAudioJob,
+  fetchAudioJob,
+  fetchKhmerAudios,
   type SrtCue,
 } from "@/lib/admin";
 
@@ -118,18 +119,14 @@ export default function AdminDashboard() {
   const [dlError, setDlError] = useState("");
   const [dlJob, setDlJob] = useState<DubJob | null>(null);
   const [dlJobId, setDlJobId] = useState<string | null>(null);
-  const [khmerVideos, setKhmerVideos] = useState<KhmerVideo[]>([]);
-  const [khmerLoaded, setKhmerLoaded] = useState(false);
-  const [attachMovieId, setAttachMovieId] = useState("");
-  const [attachNotice, setAttachNotice] = useState("");
-  const [attachingId, setAttachingId] = useState<string | null>(null);
-  const [libFile, setLibFile] = useState<File | null>(null);
-  const [libSrtFile, setLibSrtFile] = useState<File | null>(null);
-  const [libLang, setLibLang] = useState("zh");
-  const [libSeconds, setLibSeconds] = useState("0");
-  const [libError, setLibError] = useState("");
-  const [libJob, setLibJob] = useState<DubJob | null>(null);
-  const [libJobId, setLibJobId] = useState<string | null>(null);
+  const [audFile, setAudFile] = useState<File | null>(null);
+  const [audPath, setAudPath] = useState("");
+  const [audLang, setAudLang] = useState("zh");
+  const [audError, setAudError] = useState("");
+  const [audJob, setAudJob] = useState<DubJob | null>(null);
+  const [audJobId, setAudJobId] = useState<string | null>(null);
+  const [audios, setAudios] = useState<KhmerAudio[]>([]);
+  const [audiosLoaded, setAudiosLoaded] = useState(false);
   const [pipeError, setPipeError] = useState("");
   const [jobId, setJobId] = useState<string | null>(null);
   const [jobStartedAt, setJobStartedAt] = useState<number | null>(null);
@@ -276,52 +273,52 @@ export default function AdminDashboard() {
     };
   }, [dlJobId]);
 
-  async function refreshKhmer() {
+  async function refreshAudios() {
     try {
-      setKhmerVideos(await fetchKhmerVideos());
+      setAudios(await fetchKhmerAudios());
     } catch {
-      // The library is best-effort; the rest of the tab still works.
+      // The list is best-effort; the rest of the tab still works.
     } finally {
-      setKhmerLoaded(true);
+      setAudiosLoaded(true);
     }
   }
 
-  // Load the Khmer library when the AI Tools tab opens.
+  // Load the Khmer audio list when the AI Tools tab opens.
   useEffect(() => {
-    if (tab === "tools") refreshKhmer();
+    if (tab === "tools") refreshAudios();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
-  async function onUploadTranslate() {
-    if (!libFile || !attachMovieId) return;
-    setLibError("");
-    setLibJob(null);
+  async function onStartAudio() {
+    setAudError("");
+    setAudJob(null);
     try {
-      const j = await startLocalDubJob(Number(attachMovieId), Number(libSeconds), libLang, {
-        videoFile: libFile,
-        srtFile: libSrtFile,
+      const j = await startAudioJob({
+        audioFile: audFile,
+        audioPath: audPath.trim(),
+        lang: audLang,
       });
-      setLibJob(j);
-      setLibJobId(j.id);
+      setAudJob(j);
+      setAudJobId(j.id);
     } catch (e) {
-      setLibError(e instanceof Error ? e.message : "Could not start the translation.");
+      setAudError(e instanceof Error ? e.message : "Could not start the audio job.");
     }
   }
 
-  // Poll the library upload's dub job; refresh the list when it lands.
+  // Poll the audio job; refresh the list when it lands.
   useEffect(() => {
-    if (!libJobId) return;
+    if (!audJobId) return;
     let stop = false;
     let timer = 0;
     const tick = async () => {
       try {
-        const j = await fetchDubJob(libJobId);
+        const j = await fetchAudioJob(audJobId);
         if (stop) return;
-        setLibJob(j);
+        setAudJob(j);
         if (j.status === "running") {
           timer = window.setTimeout(tick, 4000);
         } else if (j.status === "done") {
-          refreshKhmer();
+          refreshAudios();
         }
       } catch {
         if (!stop) timer = window.setTimeout(tick, 4000);
@@ -333,22 +330,7 @@ export default function AdminDashboard() {
       window.clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [libJobId]);
-
-  async function onAttachKhmer(jobId: string) {
-    if (!attachMovieId) return;
-    setAttachingId(jobId);
-    setAttachNotice("");
-    try {
-      const msg = await attachKhmerVideo(jobId, Number(attachMovieId));
-      setAttachNotice(msg + " ✓");
-      refreshKhmer();
-    } catch (e) {
-      setAttachNotice(e instanceof Error ? e.message : "Could not attach the video.");
-    } finally {
-      setAttachingId(null);
-    }
-  }
+  }, [audJobId]);
 
   // Auto-pick the first movie so Start is ready to press.
   useEffect(() => {
@@ -357,11 +339,6 @@ export default function AdminDashboard() {
     }
   }, [movies, pipeMovieId]);
 
-  useEffect(() => {
-    if (!attachMovieId && movies.length > 0) {
-      setAttachMovieId(String(movies[0].id));
-    }
-  }, [movies, attachMovieId]);
 
   // Tick the elapsed-time clock while a job runs.
   useEffect(() => {
@@ -910,49 +887,34 @@ export default function AdminDashboard() {
           </div>
 
           <div className="tool-card">
-            <h3>My Khmer Videos 🎞️</h3>
-            <p className="meta">Every finished Khmer dub you have made, newest first. Preview a video here, then attach it to any movie - useful when a dub finished but was attached to the wrong movie, or you want to reuse it. You can also upload a video here and translate it straight into this list.</p>
+            <h3>Khmer Audio Translator 🎧</h3>
+            <p className="meta">Upload an audio file (MP3, WAV, M4A...) with Chinese or English speech - the tool listens to it, translates it, and speaks it back in one Khmer voice. Finished audios are saved in the list below: play them or download the MP3.</p>
             <div className="tool-row">
-              <input type="file" accept="video/*,.mkv,.mp4,.mov,.webm,.avi" onChange={(e) => setLibFile(e.target.files?.[0] ?? null)} aria-label="Video to upload and translate" />
-              <label className="meta">Subtitle (.srt, optional)
-                <input type="file" accept=".srt" onChange={(e) => setLibSrtFile(e.target.files?.[0] ?? null)} aria-label="Subtitle file (optional)" />
-              </label>
-              <select value={libLang} onChange={(e) => setLibLang(e.target.value)} aria-label="Video language">
-                <option value="zh">Subtitles: Chinese</option>
-                <option value="en">Subtitles: English</option>
+              <input type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac" onChange={(e) => setAudFile(e.target.files?.[0] ?? null)} aria-label="Audio file" />
+              <input type="text" placeholder="...or the audio path on this Mac" value={audPath} onChange={(e) => setAudPath(e.target.value)} aria-label="Audio file path on this Mac" />
+              <select value={audLang} onChange={(e) => setAudLang(e.target.value)} aria-label="Speech language">
+                <option value="zh">Speech: Chinese</option>
+                <option value="en">Speech: English</option>
               </select>
-              <select value={libSeconds} onChange={(e) => setLibSeconds(e.target.value)} aria-label="Length">
-                <option value="0">Full video</option>
-                <option value="60">Trailer: 60 seconds</option>
-                <option value="90">Trailer: 90 seconds</option>
-                <option value="120">Trailer: 120 seconds</option>
-              </select>
-              <button className="primary-btn" disabled={!libFile || !attachMovieId || libJob?.status === "running"} onClick={onUploadTranslate}>{libJob?.status === "running" ? (<><span className="spinner" /> Translating…</>) : "Upload & Translate"}</button>
+              <button className="primary-btn" disabled={(!audFile && !audPath.trim()) || audJob?.status === "running"} onClick={onStartAudio}>{audJob?.status === "running" ? (<><span className="spinner" /> Working…</>) : "Translate audio"}</button>
             </div>
-            <p className="meta">The upload is translated for the movie chosen below. For very big files, use the file path in the Khmer Dub card instead - uploads can be slow.</p>
-            {libError && <p className="form-error">{libError}</p>}
-            {libJob && (
+            {audError && <p className="form-error">{audError}</p>}
+            {audJob && (
               <div className="job-status">
-                <p className="job-step">{libJob.status === "done" ? "Done ✓ - the Khmer video is in the list below" : libJob.status === "error" ? `Stopped with an error${libJob.detail ? ` - ${libJob.detail}` : ""}` : `${STEP_LABELS[libJob.step] ?? libJob.step}${libJob.detail ? ` (${libJob.detail})` : ""}`}</p>
-                {libJob.log && <pre className="job-log">{libJob.log}</pre>}
+                <p className="job-step">{audJob.status === "done" ? "Done ✓ - the Khmer audio is in the list below" : audJob.status === "error" ? `Stopped with an error${audJob.detail ? ` - ${audJob.detail}` : ""}` : `${STEP_LABELS[audJob.step] ?? audJob.step}${audJob.detail ? ` (${audJob.detail})` : ""}`}</p>
+                {audJob.log && <pre className="job-log">{audJob.log}</pre>}
               </div>
             )}
             <div className="tool-row">
-              <select value={attachMovieId} onChange={(e) => setAttachMovieId(e.target.value)} aria-label="Attach to movie">
-                <option value="">Choose a movie…</option>
-                {movies.map((m) => (<option key={m.id} value={m.id}>{m.title}</option>))}
-              </select>
-              <button className="primary-btn" onClick={refreshKhmer}>Refresh list</button>
+              <strong>Khmer audio list</strong>
+              <button className="primary-btn" onClick={refreshAudios}>Refresh list</button>
             </div>
-            {attachNotice && <p className="meta"><strong>{attachNotice}</strong></p>}
-            {khmerLoaded && khmerVideos.length === 0 && <p className="meta">No finished Khmer videos yet - when a dub completes, it will appear here.</p>}
-            {khmerVideos.map((v) => (
-              <div key={v.job_id} className="job-status">
-                <p className="job-step">{v.movie_title} · {new Date(v.created_at).toLocaleString()} · {v.seconds === 0 ? "Full video" : `Trailer ${v.seconds}s`} · {(v.size / (1024 * 1024)).toFixed(1)} MB{v.attached_to ? ` · Now on: ${v.attached_to}` : ""}</p>
-                <video className="job-video" src={v.video_url} controls preload="metadata" />
-                <div className="tool-row">
-                  <button className="primary-btn" disabled={!attachMovieId || attachingId === v.job_id} onClick={() => onAttachKhmer(v.job_id)}>{attachingId === v.job_id ? "Attaching…" : "Attach to the chosen movie"}</button>
-                </div>
+            {audiosLoaded && audios.length === 0 && <p className="meta">No Khmer audios yet - translate one above and it will appear here.</p>}
+            {audios.map((a) => (
+              <div key={a.job_id} className="job-status">
+                <p className="job-step">{a.title} · {new Date(a.created_at).toLocaleString()} · {(a.size / (1024 * 1024)).toFixed(1)} MB</p>
+                <audio controls src={a.audio_url} style={{ width: "100%" }} />
+                <p className="meta"><a href={a.audio_url} download>Download MP3</a></p>
               </div>
             ))}
           </div>

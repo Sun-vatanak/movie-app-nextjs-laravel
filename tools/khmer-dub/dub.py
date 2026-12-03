@@ -370,6 +370,7 @@ def run_pipeline():
     ap = argparse.ArgumentParser(description="Make a Khmer-voiced trailer.")
     ap.add_argument("--url", default=None, help="Video page (YouTube, Bilibili, ...) or a direct video file link")
     ap.add_argument("--file", default=None, help="A video file already on this computer (no download)")
+    ap.add_argument("--audio", default=None, help="An AUDIO file on this computer: translate its speech to a Khmer voice audio file (no video)")
     ap.add_argument("--asr-model", default="medium", help="Whisper model for speech-to-text when a video has no subtitles (tiny, base, small, medium, large-v3)")
     ap.add_argument("--srt", default=None, help="Chinese subtitle .srt file (skip if the site provides subtitles)")
     ap.add_argument("--seconds", type=int, default=90, help="Trailer length in seconds (default 90)")
@@ -380,8 +381,8 @@ def run_pipeline():
     ap.add_argument("--replace-audio", action="store_true", help="Replace the original audio instead of mixing it quietly underneath")
     ap.add_argument("--progress", default=None, help="Write JSON progress to this file (used by the admin panel)")
     args = ap.parse_args()
-    if not args.url and not args.file:
-        ap.error("give --url or --file")
+    if not args.url and not args.file and not args.audio:
+        ap.error("give --url, --file or --audio")
 
     global PROGRESS_FILE
     PROGRESS_FILE = args.progress
@@ -393,7 +394,7 @@ def run_pipeline():
     # closed, crash), running the same video again - Start button or
     # Terminal - picks up where it stopped instead of starting over.
     # Deleted automatically when the mix succeeds.
-    resume_key = hashlib.sha1(f"{args.url or args.file}|{args.lang}".encode()).hexdigest()[:16]
+    resume_key = hashlib.sha1(f"{args.url or args.file or args.audio}|{args.lang}".encode()).hexdigest()[:16]
     resume_dir = os.path.expanduser(f"~/.khmer-dub-resume/{resume_key}")
     os.makedirs(resume_dir, exist_ok=True)
     state_path = os.path.join(resume_dir, "state.json")
@@ -418,7 +419,17 @@ def run_pipeline():
 
     # ---- 1. Get the video + catch its subtitles -------------------------
     progress("downloading")
-    if args.file:
+    if args.audio:
+        # Audio translator: an audio file in, a Khmer voice audio out.
+        # The speech is transcribed (there are no subtitles in audio),
+        # then the normal translate + voice steps take over.
+        if not os.path.isfile(args.audio):
+            sys.exit(f"Audio file not found: {args.audio}")
+        video = args.audio
+        print("Using your audio file:", video)
+        if not args.srt:
+            args.srt = transcribe_audio(video, work, args.lang, args.asr_model, None)
+    elif args.file:
         # The user's own video file: nothing to download.
         if not os.path.isfile(args.file):
             sys.exit(f"Video file not found: {args.file}")
@@ -468,7 +479,7 @@ def run_pipeline():
     print("Subtitle file:", srt_path)
 
     # ---- Full mode: the length follows the video itself -----------------
-    if args.full:
+    if args.full or args.audio:
         dur = probe_duration(video)
         if not dur:
             sys.exit("Could not read the video length. Try a trailer length instead.")
@@ -477,11 +488,14 @@ def run_pipeline():
         progress("cutting", f"full video, {int(dur)}s")
 
     # ---- Cut the trailer ----------------------------------------------
-    trailer = os.path.join(work, "trailer_src.mp4")
+    trailer = None
     progress("cutting")
     if not FFMPEG:
         sys.exit("ffmpeg is not installed. In Terminal run: brew install ffmpeg")
-    if args.full:
+    if args.audio:
+        pass  # No video: nothing to cut, the voice track is the product.
+    elif args.full:
+        trailer = os.path.join(work, "trailer_src.mp4")
         # Long videos (1-8 hours): do NOT re-encode - that would burn
         # hours of CPU for nothing. Remux with stream copy instead, and
         # re-encode only if the copy fails (odd container/codec).
@@ -491,6 +505,7 @@ def run_pipeline():
         if res.returncode != 0 or not os.path.isfile(trailer):
             run([FFMPEG, "-y", "-i", video, "-c:v", "libx264", "-c:a", "aac", trailer])
     else:
+        trailer = os.path.join(work, "trailer_src.mp4")
         run([FFMPEG, "-y", "-i", video, "-t", str(args.seconds),
              "-c:v", "libx264", "-c:a", "aac", trailer])
 
@@ -664,18 +679,22 @@ def run_pipeline():
         track_file.write(np.zeros(1, dtype=np.float32))
     track_file.close()
 
-    # ---- 4. Mix into the trailer ---------------------------------------
+    # ---- 4. Mix into the trailer / export the audio --------------------
     progress("mixing")
-    no_audio = not has_audio(trailer)
-    if no_audio and not args.replace_audio:
-        print("The downloaded video has no sound track - using the Khmer voice alone.")
-    if args.replace_audio or no_audio:
-        run([FFMPEG, "-y", "-i", trailer, "-i", dub_wav,
-             "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-shortest", args.out])
+    if args.audio:
+        # Audio translator: the Khmer voice track IS the product.
+        run([FFMPEG, "-y", "-i", dub_wav, args.out])
     else:
-        run([FFMPEG, "-y", "-i", trailer, "-i", dub_wav,
-             "-filter_complex", "[0:a]volume=0.12[bg];[bg][1:a]amix=inputs=2:duration=first[a]",
-             "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-shortest", args.out])
+        no_audio = not has_audio(trailer)
+        if no_audio and not args.replace_audio:
+            print("The downloaded video has no sound track - using the Khmer voice alone.")
+        if args.replace_audio or no_audio:
+            run([FFMPEG, "-y", "-i", trailer, "-i", dub_wav,
+                 "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-shortest", args.out])
+        else:
+            run([FFMPEG, "-y", "-i", trailer, "-i", dub_wav,
+                 "-filter_complex", "[0:a]volume=0.12[bg];[bg][1:a]amix=inputs=2:duration=first[a]",
+                 "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-shortest", args.out])
     print("Done:", args.out)
     # Finished - the resume files are no longer needed.
     for p in (state_path, dub_wav_path, ref_path):

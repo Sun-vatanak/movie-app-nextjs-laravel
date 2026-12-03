@@ -187,6 +187,7 @@ export interface DubJob {
   detail?: string;
   log?: string;
   video_url?: string | null;
+  audio_url?: string | null;
   file_path?: string;
   file_name?: string;
   file_size?: number;
@@ -341,6 +342,55 @@ export async function attachKhmerVideo(jobId: string, movieId: number): Promise<
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.message || "Could not attach the video.");
   return data.message ?? "Attached";
+}
+
+export interface KhmerAudio {
+  job_id: string;
+  title: string;
+  lang: string;
+  audio_url: string;
+  size: number;
+  created_at: string;
+}
+
+/** Audio translator: upload an audio file (or give its Mac path);
+ *  its speech becomes a Khmer voice MP3. Poll fetchAudioJob. */
+export async function startAudioJob(opts: {
+  audioFile?: File | null;
+  audioPath?: string;
+  lang: string;
+}): Promise<DubJob> {
+  const form = new FormData();
+  form.append("lang", opts.lang);
+  if (opts.audioFile) form.append("audio", opts.audioFile);
+  if (opts.audioPath) form.append("audio_path", opts.audioPath);
+  const res = await fetch(`${API_URL}/admin/audio-jobs`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: form,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "Could not start the audio job.");
+  return data;
+}
+
+export async function fetchAudioJob(id: string): Promise<DubJob> {
+  const res = await fetch(`${API_URL}/admin/audio-jobs/${id}`, {
+    headers: authHeaders(),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "Could not read the job status.");
+  return data;
+}
+
+/** The finished Khmer audio list. */
+export async function fetchKhmerAudios(): Promise<KhmerAudio[]> {
+  const res = await fetch(`${API_URL}/admin/khmer-audios`, {
+    headers: authHeaders(),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "Could not load the Khmer audios.");
+  return data.audios ?? [];
 }
 
 export async function fetchDubJob(id: string): Promise<DubJob> {
