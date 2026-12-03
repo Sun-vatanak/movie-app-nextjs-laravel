@@ -372,11 +372,18 @@ def run_pipeline():
     progress("cutting")
     if not FFMPEG:
         sys.exit("ffmpeg is not installed. In Terminal run: brew install ffmpeg")
-    cut_cmd = [FFMPEG, "-y", "-i", video]
-    if not args.full:
-        cut_cmd += ["-t", str(args.seconds)]
-    cut_cmd += ["-c:v", "libx264", "-c:a", "aac", trailer]
-    run(cut_cmd)
+    if args.full:
+        # Long videos (1-8 hours): do NOT re-encode - that would burn
+        # hours of CPU for nothing. Remux with stream copy instead, and
+        # re-encode only if the copy fails (odd container/codec).
+        print("Full video: keeping the original quality (no re-encode)...")
+        res = subprocess.run([FFMPEG, "-y", "-i", video, "-c", "copy", trailer],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if res.returncode != 0 or not os.path.isfile(trailer):
+            run([FFMPEG, "-y", "-i", video, "-c:v", "libx264", "-c:a", "aac", trailer])
+    else:
+        run([FFMPEG, "-y", "-i", video, "-t", str(args.seconds),
+             "-c:v", "libx264", "-c:a", "aac", trailer])
 
     cues = [c for c in parse_srt(srt_path) if c["start"] < args.seconds]
     if not cues:
@@ -426,7 +433,14 @@ def run_pipeline():
     model = VoxCPM.from_pretrained("openbmb/VoxCPM2", load_denoiser=False)
 
     total = int(args.seconds * SAMPLE_RATE)
-    track = np.zeros(total, dtype=np.float32)
+    dub_wav = os.path.join(work, "dub.wav")
+
+    # The voice track is written straight to disk, cue by cue (seek +
+    # write; unwritten gaps stay silent). An in-memory track for an
+    # 8-hour video would need ~5.5 GB of RAM - this way memory stays
+    # flat at any video length.
+    track_file = sf.SoundFile(dub_wav, "w", samplerate=SAMPLE_RATE,
+                              channels=1, subtype="PCM_16")
 
     def place(i, cue, wav):
         wav = np.asarray(wav, dtype=np.float32).reshape(-1)
@@ -434,10 +448,15 @@ def run_pipeline():
         end = min(int(cue["end"] * SAMPLE_RATE), total)
         room = max(0, end - start)
         clip = wav[:room] if len(wav) > room else wav
-        track[start:start + len(clip)] += clip
+        if len(clip):
+            track_file.seek(start)
+            track_file.write(clip)
         print(f"[{i}/{len(cues)}] voice at {cue['start']:.1f}s")
         progress("speaking", f"{i}/{len(cues)}")
         return wav
+
+    est = max(1, round(len(cues) * 15 / 60))
+    print(f"Voice step: {len(cues)} lines - roughly {est} minutes on this Mac...")
 
     # One video, ONE voice: speak the longest line first, save it as the
     # reference, then clone that same voice for every other line. (With
@@ -459,8 +478,11 @@ def run_pipeline():
                              reference_wav_path=reference)
         place(i, cue, wav)
 
-    dub_wav = os.path.join(work, "dub.wav")
-    sf.write(dub_wav, track, SAMPLE_RATE)
+    # Pad with silence to the exact video length, then close.
+    if total > 1:
+        track_file.seek(total - 1)
+        track_file.write(np.zeros(1, dtype=np.float32))
+    track_file.close()
 
     # ---- 4. Mix into the trailer ---------------------------------------
     progress("mixing")
