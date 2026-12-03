@@ -5,7 +5,6 @@ import type { AuthUser } from "@/lib/auth";
 import { MobileTabBarLinks } from "@/components/MobileTabBar";
 import ThemeToggle from "@/components/ThemeToggle";
 import {
-  AdminIcon,
   CategoryIcon,
   ContinueIcon,
   DashboardIcon,
@@ -22,12 +21,12 @@ import {
   UsersIcon,
 } from "@/components/icons";
 
-/** Dashboard layout for the account, admin and pricing pages, with the
- *  same sidebar as the home page. On the admin page the sidebar switches
- *  to the admin sections (Dashboard, Movies, Upload Movie, Categories,
- *  User) — the admin page passes its current section and a change handler
- *  down (adminTab / onAdminTabChange), so clicks switch the view.
- *  Everywhere else the browse items link back to the home page. */
+/** ONE sidebar style for every logged-in page (account, admin, pricing —
+ *  and the home page uses the same structure): browse menu on top, an
+ *  Admin section for admins, and Pricing / Settings / Dark mode at the
+ *  bottom. On the admin page itself the Admin items are buttons that
+ *  switch the section (the page passes adminTab / onAdminTabChange);
+ *  from any other page they open /admin at that section (?tab=). */
 export default function DashShell({
   active,
   user,
@@ -63,17 +62,26 @@ export default function DashShell({
   ];
 
   return (
-      <div className="shell">
-        <aside className="sidebar box">
-          <div className="brand">
-            <span className="brand-mark"><FilmIcon size={18} /></span>
-            <span className="brand-name">Movieflix</span>
-          </div>
+    <div className="shell">
+      <aside className="sidebar box">
+        <div className="brand">
+          <span className="brand-mark"><FilmIcon size={18} /></span>
+          <span className="brand-name">Movieflix</span>
+        </div>
 
-          <nav className="side-nav" aria-label="Main">
-            {isAdminPage ? (
-              <>
-                {adminNav.map((item) => (
+        <nav className="side-nav" aria-label="Main">
+          {browseNav.map((item) => (
+            <a key={item.label} className="side-link" href="/">
+              <span className="side-icon"><item.Icon size={19} /></span>
+              {item.label}
+            </a>
+          ))}
+
+          {user?.role === "admin" && (
+            <>
+              <p className="side-label">Admin</p>
+              {adminNav.map((item) =>
+                isAdminPage ? (
                   <button
                     key={item.id}
                     className={currentAdminTab === item.id ? "side-link side-link-active" : "side-link"}
@@ -82,44 +90,31 @@ export default function DashShell({
                     <span className="side-icon"><item.Icon size={19} /></span>
                     {item.label}
                   </button>
-                ))}
-                <a className="side-link" href="/pricing">
-                  <span className="side-icon"><PricingIcon size={19} /></span>Pricing
-                </a>
-              </>
-            ) : (
-              browseNav.map((item) => (
-                <a key={item.label} className="side-link" href="/">
-                  <span className="side-icon"><item.Icon size={19} /></span>
-                  {item.label}
-                </a>
-              ))
-            )}
-          </nav>
-
-          <div className="side-bottom">
-            {!isAdminPage && (
-              <>
-                <a className={active === "pricing" ? "side-link side-link-active" : "side-link"} href="/pricing">
-                  <span className="side-icon"><PricingIcon size={19} /></span>Pricing
-                </a>
-                <a className={active === "account" ? "side-link side-link-active" : "side-link"} href="/account">
-                  <span className="side-icon"><SettingsIcon size={19} /></span>Settings
-                </a>
-                {user?.role === "admin" && (
-                  <a className="side-link" href="/admin">
-                    <span className="side-icon"><AdminIcon size={19} /></span>Admin
+                ) : (
+                  <a key={item.id} className="side-link" href={`/admin?tab=${item.id}`}>
+                    <span className="side-icon"><item.Icon size={19} /></span>
+                    {item.label}
                   </a>
-                )}
-              </>
-            )}
-            <ThemeToggle className="side-link" label />
-          </div>
-        </aside>
+                )
+              )}
+            </>
+          )}
+        </nav>
 
-        <main className="main-col">{children}</main>
+        <div className="side-bottom">
+          <a className={active === "pricing" ? "side-link side-link-active" : "side-link"} href="/pricing">
+            <span className="side-icon"><PricingIcon size={19} /></span>Pricing
+          </a>
+          <a className={active === "account" ? "side-link side-link-active" : "side-link"} href="/account">
+            <span className="side-icon"><SettingsIcon size={19} /></span>Settings
+          </a>
+          <ThemeToggle className="side-link" label />
+        </div>
+      </aside>
 
-        <MobileTabBarLinks active={active === "account" ? "profile" : undefined} />
-      </div>
+      <main className="main-col">{children}</main>
+
+      <MobileTabBarLinks active={active === "account" ? "profile" : undefined} />
+    </div>
   );
 }

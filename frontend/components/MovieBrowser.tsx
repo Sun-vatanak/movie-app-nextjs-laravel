@@ -5,9 +5,10 @@ import { useRouter } from "next/navigation";
 import type { Movie } from "@/lib/movies";
 import { getSavedUser, type AuthUser } from "@/lib/auth";
 import {
-  AdminIcon, BellIcon, CancelIcon, ContinueIcon, DownloadIcon, ExploreIcon,
-  FavouriteIcon, FilmIcon, GenresIcon, HomeIcon, PlayIcon, PricingIcon,
-  RecentIcon, SearchIcon, SettingsIcon, StarIcon, TickIcon,
+  BellIcon, CancelIcon, CategoryIcon, ContinueIcon, DashboardIcon, DownloadIcon,
+  ExploreIcon, FavouriteIcon, FilmIcon, GenresIcon, HomeIcon, PlayIcon,
+  PricingIcon, RecentIcon, SearchIcon, SettingsIcon, StarIcon, TickIcon,
+  UploadIcon, UsersIcon,
 } from "@/components/icons";
 import { MobileTabBar, type TabKey } from "@/components/MobileTabBar";
 import ThemeToggle from "@/components/ThemeToggle";
@@ -149,14 +150,29 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
               </button>
             );
           })}
+
+          {user?.role === "admin" && (
+            <>
+              <p className="side-label">Admin</p>
+              {[
+                { id: "dashboard", label: "Dashboard", Icon: DashboardIcon },
+                { id: "movies", label: "Movies", Icon: FilmIcon },
+                { id: "upload", label: "Upload Movie", Icon: UploadIcon },
+                { id: "categories", label: "Categories", Icon: CategoryIcon },
+                { id: "users", label: "User", Icon: UsersIcon },
+              ].map((item) => (
+                <a key={item.id} className="side-link" href={`/admin?tab=${item.id}`}>
+                  <span className="side-icon"><item.Icon size={19} /></span>
+                  {item.label}
+                </a>
+              ))}
+            </>
+          )}
         </nav>
 
         <div className="side-bottom">
           <a className="side-link" href="/pricing"><span className="side-icon"><PricingIcon size={19} /></span>Pricing</a>
           <a className="side-link" href="/account"><span className="side-icon"><SettingsIcon size={19} /></span>Settings</a>
-          {user?.role === "admin" && (
-            <a className="side-link" href="/admin"><span className="side-icon"><AdminIcon size={19} /></span>Admin</a>
-          )}
         </div>
       </aside>
 

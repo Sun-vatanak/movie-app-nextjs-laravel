@@ -76,6 +76,11 @@ export default function AdminDashboard() {
     }
     setIsAdmin(true);
     setAdminUser(user);
+    // Sidebar links from other pages open the admin at a section: /admin?tab=movies
+    const param = new URLSearchParams(window.location.search).get("tab");
+    if (param && ["dashboard", "movies", "upload", "categories", "users"].includes(param)) {
+      setTab(param as Tab);
+    }
     loadAll().catch((e) => setError(e.message));
   }, []);
 
