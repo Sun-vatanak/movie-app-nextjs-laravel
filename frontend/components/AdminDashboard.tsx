@@ -123,6 +123,13 @@ export default function AdminDashboard() {
   const [attachMovieId, setAttachMovieId] = useState("");
   const [attachNotice, setAttachNotice] = useState("");
   const [attachingId, setAttachingId] = useState<string | null>(null);
+  const [libFile, setLibFile] = useState<File | null>(null);
+  const [libSrtFile, setLibSrtFile] = useState<File | null>(null);
+  const [libLang, setLibLang] = useState("zh");
+  const [libSeconds, setLibSeconds] = useState("0");
+  const [libError, setLibError] = useState("");
+  const [libJob, setLibJob] = useState<DubJob | null>(null);
+  const [libJobId, setLibJobId] = useState<string | null>(null);
   const [pipeError, setPipeError] = useState("");
   const [jobId, setJobId] = useState<string | null>(null);
   const [jobStartedAt, setJobStartedAt] = useState<number | null>(null);
@@ -284,6 +291,49 @@ export default function AdminDashboard() {
     if (tab === "tools") refreshKhmer();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
+
+  async function onUploadTranslate() {
+    if (!libFile || !attachMovieId) return;
+    setLibError("");
+    setLibJob(null);
+    try {
+      const j = await startLocalDubJob(Number(attachMovieId), Number(libSeconds), libLang, {
+        videoFile: libFile,
+        srtFile: libSrtFile,
+      });
+      setLibJob(j);
+      setLibJobId(j.id);
+    } catch (e) {
+      setLibError(e instanceof Error ? e.message : "Could not start the translation.");
+    }
+  }
+
+  // Poll the library upload's dub job; refresh the list when it lands.
+  useEffect(() => {
+    if (!libJobId) return;
+    let stop = false;
+    let timer = 0;
+    const tick = async () => {
+      try {
+        const j = await fetchDubJob(libJobId);
+        if (stop) return;
+        setLibJob(j);
+        if (j.status === "running") {
+          timer = window.setTimeout(tick, 4000);
+        } else if (j.status === "done") {
+          refreshKhmer();
+        }
+      } catch {
+        if (!stop) timer = window.setTimeout(tick, 4000);
+      }
+    };
+    tick();
+    return () => {
+      stop = true;
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [libJobId]);
 
   async function onAttachKhmer(jobId: string) {
     if (!attachMovieId) return;
@@ -861,7 +911,32 @@ export default function AdminDashboard() {
 
           <div className="tool-card">
             <h3>My Khmer Videos 🎞️</h3>
-            <p className="meta">Every finished Khmer dub you have made, newest first. Preview a video here, then attach it to any movie - useful when a dub finished but was attached to the wrong movie, or you want to reuse it.</p>
+            <p className="meta">Every finished Khmer dub you have made, newest first. Preview a video here, then attach it to any movie - useful when a dub finished but was attached to the wrong movie, or you want to reuse it. You can also upload a video here and translate it straight into this list.</p>
+            <div className="tool-row">
+              <input type="file" accept="video/*,.mkv,.mp4,.mov,.webm,.avi" onChange={(e) => setLibFile(e.target.files?.[0] ?? null)} aria-label="Video to upload and translate" />
+              <label className="meta">Subtitle (.srt, optional)
+                <input type="file" accept=".srt" onChange={(e) => setLibSrtFile(e.target.files?.[0] ?? null)} aria-label="Subtitle file (optional)" />
+              </label>
+              <select value={libLang} onChange={(e) => setLibLang(e.target.value)} aria-label="Video language">
+                <option value="zh">Subtitles: Chinese</option>
+                <option value="en">Subtitles: English</option>
+              </select>
+              <select value={libSeconds} onChange={(e) => setLibSeconds(e.target.value)} aria-label="Length">
+                <option value="0">Full video</option>
+                <option value="60">Trailer: 60 seconds</option>
+                <option value="90">Trailer: 90 seconds</option>
+                <option value="120">Trailer: 120 seconds</option>
+              </select>
+              <button className="primary-btn" disabled={!libFile || !attachMovieId || libJob?.status === "running"} onClick={onUploadTranslate}>{libJob?.status === "running" ? (<><span className="spinner" /> Translating…</>) : "Upload & Translate"}</button>
+            </div>
+            <p className="meta">The upload is translated for the movie chosen below. For very big files, use the file path in the Khmer Dub card instead - uploads can be slow.</p>
+            {libError && <p className="form-error">{libError}</p>}
+            {libJob && (
+              <div className="job-status">
+                <p className="job-step">{libJob.status === "done" ? "Done ✓ - the Khmer video is in the list below" : libJob.status === "error" ? `Stopped with an error${libJob.detail ? ` - ${libJob.detail}` : ""}` : `${STEP_LABELS[libJob.step] ?? libJob.step}${libJob.detail ? ` (${libJob.detail})` : ""}`}</p>
+                {libJob.log && <pre className="job-log">{libJob.log}</pre>}
+              </div>
+            )}
             <div className="tool-row">
               <select value={attachMovieId} onChange={(e) => setAttachMovieId(e.target.value)} aria-label="Attach to movie">
                 <option value="">Choose a movie…</option>
