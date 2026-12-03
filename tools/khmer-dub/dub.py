@@ -677,6 +677,69 @@ def run_pipeline():
             f.write(f"{i}\n{fmt(cue['start'])} --> {fmt(cue['end'])}\n{cue['km']}\n\n")
     print("Khmer subtitle saved:", khmer_srt)
 
+    # ---- Who is speaking: a man or a woman, line by line ---------------
+    # Listen to each line of the ORIGINAL sound and measure the voice
+    # pitch: men speak low, women speak high. Every line is tagged
+    # cue["voice"] so the speaking step clones ONE male Khmer voice
+    # for the men's lines and ONE female Khmer voice for the women's
+    # lines, matched to the characters in the video.
+    progress("speaking", "listening to who speaks each line (man or woman)")
+    import numpy as _np
+    import soundfile as _sf
+
+    def estimate_pitch(samples, sr=16000):
+        frame = int(0.04 * sr)
+        hop = int(0.02 * sr)
+        lo = max(1, sr // 400)
+        hi = sr // 60
+        f0s = []
+        for off in range(0, max(0, len(samples) - frame), hop):
+            seg = samples[off:off + frame].astype(_np.float64)
+            if float(_np.sqrt(_np.mean(seg ** 2))) < 0.02:
+                continue
+            seg = seg - seg.mean()
+            ac = _np.correlate(seg, seg, "full")[frame - 1:]
+            if ac[0] <= 0:
+                continue
+            lag = int(_np.argmax(ac[lo:hi])) + lo
+            if ac[lag] / ac[0] < 0.45:
+                continue
+            f0s.append(sr / lag)
+        if len(f0s) < 2:
+            return None
+        return float(_np.median(f0s))
+
+    try:
+        classify_wav = os.path.join(work, "classify.wav")
+        run([FFMPEG, "-y", "-i", video, "-vn", "-ac", "1", "-ar", "16000",
+             "-t", str(args.seconds), classify_wav])
+        labels = []
+        with _sf.SoundFile(classify_wav) as cf:
+            sr_c = cf.samplerate
+            for cue in cues:
+                cf.seek(int(cue["start"] * sr_c))
+                n = int((cue["end"] - cue["start"]) * sr_c)
+                samples = cf.read(n, dtype="float32")
+                if getattr(samples, "ndim", 1) > 1:
+                    samples = samples.mean(axis=1)
+                pitch = (estimate_pitch(samples, sr_c)
+                         if len(samples) > int(0.1 * sr_c) else None)
+                labels.append(None if pitch is None
+                              else ("male" if pitch < 165 else "female"))
+        known = [j for j, lab in enumerate(labels) if lab]
+        for j in range(len(cues)):
+            if labels[j] is None and known:
+                labels[j] = labels[min(known, key=lambda k: abs(k - j))]
+            cues[j]["voice"] = labels[j] or "male"
+        n_male = sum(1 for c in cues if c["voice"] == "male")
+        print(f"Speakers: {n_male} lines sound male, "
+              f"{len(cues) - n_male} lines sound female - each side gets "
+              "its own Khmer voice.")
+    except Exception as e:
+        print("Speaker check failed, using one voice for all lines:", e)
+        for cue in cues:
+            cue["voice"] = "male"
+
     # ---- 3. VoxCPM2 speaks the Khmer lines ------------------------------
     import numpy as np
     import soundfile as sf
@@ -700,8 +763,9 @@ def run_pipeline():
         for j in range(len(cues))))
     resume_voice = bool(
         cues_match and resume_state.get("total") == int(args.seconds)
+        and resume_state.get("voice_scheme") == 2
         and os.path.isfile(dub_wav)
-        and (resume_state.get("done") or resume_state.get("ref_done")))
+        and (resume_state.get("done") or resume_state.get("refs_done")))
     done = set(resume_state.get("done") or []) if resume_voice else set()
     if resume_voice:
         print(f"Resuming voice: {len(done)}/{len(cues)} lines already spoken, "
@@ -743,10 +807,12 @@ def run_pipeline():
     est = max(1, round(len(cues) * 15 / 60))
     print(f"Voice step: {len(cues)} lines - roughly {est} minutes on this Mac...")
 
+    refs_done = dict(resume_state.get("refs_done") or {}) if resume_voice else {}
+
     def save_voice_state():
         _save_json(state_path, {"key": resume_key, "total": int(args.seconds),
                                 "cues": cues, "done": sorted(done),
-                                "ref_done": bool(resume_state.get("ref_done"))})
+                                "voice_scheme": 2, "refs_done": refs_done})
 
     def eta_text(done_count, started_at):
         made = max(1, done_count)
@@ -758,35 +824,42 @@ def run_pipeline():
             return f"~{int(left // 60)} min left"
         return f"~{left / 3600:.1f} h left"
 
-    # One video, ONE voice: speak the longest line first, save it as the
-    # reference, then clone that same voice for every other line. (With
-    # no shared reference, the model invents a new speaker per line.)
-    ref_i = max(range(len(cues)), key=lambda j: len(cues[j]["km"]))
-    ref_cue = cues[ref_i]
+    # One voice per character side: for each group (men / women),
+    # speak its longest line first, save it as that group's reference,
+    # then clone that same voice for the group's other lines. (With no
+    # shared reference, the model invents a new speaker per line.)
+    groups = {}
+    for j, c in enumerate(cues):
+        groups.setdefault(c.get("voice") or "male", []).append(j)
+    references = {}
     voice_t0 = time.time()
     voice_made = 0
-    if ref_i in done and resume_state.get("ref_done") and os.path.isfile(ref_path):
-        print(f"Resuming: voice already cloned from line {ref_i + 1}, reusing it.")
-        reference = ref_path
-    else:
-        print(f"Choosing the voice from line {ref_i + 1} (the longest line), "
-              "then cloning it for all other lines...")
-        ref_wav = place(ref_i + 1, ref_cue, model.generate(
-            text=ref_cue["km"], cfg_value=2.0, inference_timesteps=10),
-            limit=cue_limits[ref_i])
-        reference = ref_path
-        sf.write(reference, ref_wav, SAMPLE_RATE)
-        done.add(ref_i)
-        resume_state["ref_done"] = True
+    for gname, idxs in groups.items():
+        g_ref = os.path.join(resume_dir, f"reference_{gname}.wav")
+        references[gname] = g_ref
+        ref_j = max(idxs, key=lambda j: len(cues[j]["km"]))
+        if ref_j in done and refs_done.get(gname) and os.path.isfile(g_ref):
+            print(f"Resuming: the {gname} voice was already cloned from "
+                  f"line {ref_j + 1}, reusing it.")
+            continue
+        print(f"Choosing the {gname} voice from line {ref_j + 1} (the "
+              f"longest {gname} line), then cloning it for the other "
+              f"{gname} lines...")
+        ref_wav = place(ref_j + 1, cues[ref_j], model.generate(
+            text=cues[ref_j]["km"], cfg_value=2.0, inference_timesteps=10),
+            limit=cue_limits[ref_j])
+        sf.write(g_ref, ref_wav, SAMPLE_RATE)
+        done.add(ref_j)
+        refs_done[gname] = True
         voice_made += 1
         save_voice_state()
 
     for i, cue in enumerate(cues, 1):
-        if i - 1 == ref_i or (i - 1) in done:
+        if (i - 1) in done:
             continue
         wav = model.generate(text=cue["km"], cfg_value=2.0,
                              inference_timesteps=10,
-                             reference_wav_path=reference)
+                             reference_wav_path=references[cue.get("voice") or "male"])
         place(i, cue, wav, limit=cue_limits[i - 1])
         done.add(i - 1)
         voice_made += 1
