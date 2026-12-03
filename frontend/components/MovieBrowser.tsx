@@ -128,7 +128,7 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
         </div>
 
         <nav className="side-nav" aria-label="Main">
-          {NAV.map((item) => {
+          {user?.role !== "admin" && NAV.map((item) => {
             const active =
               (item.id === view) ||
               (item.id === "genres" && genre !== "All");

@@ -70,12 +70,13 @@ export default function DashShell({
         </div>
 
         <nav className="side-nav" aria-label="Main">
-          {browseNav.map((item) => (
-            <a key={item.label} className="side-link" href="/">
-              <span className="side-icon"><item.Icon size={19} /></span>
-              {item.label}
-            </a>
-          ))}
+          {user?.role !== "admin" &&
+            browseNav.map((item) => (
+              <a key={item.label} className="side-link" href="/">
+                <span className="side-icon"><item.Icon size={19} /></span>
+                {item.label}
+              </a>
+            ))}
 
           {user?.role === "admin" && (
             <>
