@@ -18,10 +18,12 @@ import {
   SettingsIcon,
 } from "@/components/icons";
 
-/** Dashboard layout for the account and admin pages. The sidebar is the
- *  SAME full sidebar as the home page (same items, icons and order);
- *  the browse items link back to the home page, and Settings / Admin
- *  show as active depending on the page. */
+/** Layout for the account, admin and pricing pages. There is no left
+ *  sidebar anymore: the brand sits in a top bar and every section is a
+ *  pill in a tab bar under it (same style as the admin tabs). The browse
+ *  items link back to the home page; Pricing / Settings / Admin highlight
+ *  on their own page. On mobile the tab bar hides and the bottom tab bar
+ *  takes over. */
 export default function DashShell({
   active,
   user,
@@ -31,7 +33,7 @@ export default function DashShell({
   user: AuthUser | null;
   children: ReactNode;
 }) {
-  const nav = [
+  const browse = [
     { label: "Home", Icon: HomeIcon },
     { label: "Explore", Icon: ExploreIcon },
     { label: "Favourites", Icon: FavouriteIcon },
@@ -42,39 +44,35 @@ export default function DashShell({
   ];
 
   return (
-    <div className="shell">
-      <aside className="sidebar box">
-        <div className="brand">
+    <div className="dash-wrap">
+      <header className="dash-top box">
+        <a className="brand" href="/">
           <span className="brand-mark"><FilmIcon size={18} /></span>
           <span className="brand-name">Movieflix</span>
-        </div>
+        </a>
+        <ThemeToggle className="admin-tab dash-theme" label />
+      </header>
 
-        <nav className="side-nav" aria-label="Main">
-          {nav.map((item) => (
-            <a key={item.label} className="side-link" href="/">
-              <span className="side-icon"><item.Icon size={19} /></span>
-              {item.label}
-            </a>
-          ))}
-        </nav>
-
-        <div className="side-bottom">
-          <a className={active === "pricing" ? "side-link side-link-active" : "side-link"} href="/pricing">
-            <span className="side-icon"><PricingIcon size={19} /></span>Pricing
+      <nav className="admin-tabs dash-tabs" aria-label="Main">
+        {browse.map((item) => (
+          <a key={item.label} className="admin-tab" href="/">
+            <item.Icon size={17} /> {item.label}
           </a>
-          <a className={active === "account" ? "side-link side-link-active" : "side-link"} href="/account">
-            <span className="side-icon"><SettingsIcon size={19} /></span>Settings
+        ))}
+        <a className={active === "pricing" ? "admin-tab admin-tab-active" : "admin-tab"} href="/pricing">
+          <PricingIcon size={17} /> Pricing
+        </a>
+        <a className={active === "account" ? "admin-tab admin-tab-active" : "admin-tab"} href="/account">
+          <SettingsIcon size={17} /> Settings
+        </a>
+        {user?.role === "admin" && (
+          <a className={active === "admin" ? "admin-tab admin-tab-active" : "admin-tab"} href="/admin">
+            <AdminIcon size={17} /> Admin
           </a>
-          {user?.role === "admin" && (
-            <a className={active === "admin" ? "side-link side-link-active" : "side-link"} href="/admin">
-              <span className="side-icon"><AdminIcon size={19} /></span>Admin
-            </a>
-          )}
-          <ThemeToggle className="side-link" label />
-        </div>
-      </aside>
+        )}
+      </nav>
 
-      <main className="main-col">{children}</main>
+      <main className="dash-main">{children}</main>
 
       <MobileTabBarLinks active={active === "account" ? "profile" : undefined} />
     </div>
