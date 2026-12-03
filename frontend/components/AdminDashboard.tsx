@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchAdminStats, getSavedUser, type AuthUser } from "@/lib/auth";
 import DashShell from "@/components/DashShell";
+import { useAdminTab } from "@/components/AdminTabContext";
 import { StarIcon } from "@/components/icons";
 import {
   deleteAdminMovie,
@@ -40,7 +41,15 @@ const emptyForm = {
 export default function AdminDashboard() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [adminUser, setAdminUser] = useState<AuthUser | null>(null);
-  const [tab, setTab] = useState<Tab>("dashboard");
+  // The current section is shared with the sidebar (DashShell) through
+  // AdminTabContext; the local state is only a fallback.
+  const adminTab = useAdminTab();
+  const [localTab, setLocalTab] = useState<Tab>("dashboard");
+  const tab = (adminTab?.tab as Tab) ?? localTab;
+  const setTab = (t: Tab) => {
+    if (adminTab) adminTab.setTab(t);
+    else setLocalTab(t);
+  };
   const [stats, setStats] = useState<Stats | null>(null);
   const [movies, setMovies] = useState<AdminMovie[]>([]);
   const [users, setUsers] = useState<AdminUser[]>([]);
@@ -218,34 +227,12 @@ export default function AdminDashboard() {
   const topRated = [...movies].sort((a, b) => Number(b.rating) - Number(a.rating)).slice(0, 5);
   const newestUsers = users.slice(0, 5);
 
-  const tabs: { id: Tab; label: string }[] = [
-    { id: "dashboard", label: "Dashboard" },
-    { id: "movies", label: `Movies (${movies.length})` },
-    { id: "upload", label: editingId ? "Edit Movie" : "Upload Movie" },
-    { id: "categories", label: `Categories (${genreStats.length})` },
-    { id: "users", label: `Users (${users.length})` },
-  ];
-
   return (
     <DashShell active="admin" user={adminUser}>
       <section className="box section">
         <div className="box-head"><h2>Admin Dashboard</h2></div>
-        <p className="meta">Manage movies, categories and users — and see how Movieflix is doing.</p>
+        <p className="meta">Use the sidebar to switch sections: Dashboard, Movies, Upload Movie, Categories and User.</p>
       </section>
-
-      <div className="admin-tabs" role="tablist" aria-label="Admin sections">
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            role="tab"
-            aria-selected={tab === t.id}
-            className={tab === t.id ? "admin-tab admin-tab-active" : "admin-tab"}
-            onClick={() => setTab(t.id)}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
 
       {notice && <p className="success" role="status">{notice}</p>}
       {error && <p className="error" role="alert">{error}</p>}
