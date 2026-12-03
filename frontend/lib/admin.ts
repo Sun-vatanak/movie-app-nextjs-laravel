@@ -393,6 +393,18 @@ export async function fetchKhmerAudios(): Promise<KhmerAudio[]> {
   return data.audios ?? [];
 }
 
+/** Clear a finished dub job: removes it from its movie (if still
+ *  attached) and deletes all of its files. */
+export async function deleteDubJob(id: string): Promise<string> {
+  const res = await fetch(`${API_URL}/admin/dub-jobs/${id}`, {
+    method: "DELETE",
+    headers: authHeaders(),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "Could not clear the video.");
+  return data.message ?? "Cleared";
+}
+
 export async function fetchDubJob(id: string): Promise<DubJob> {
   const res = await fetch(`${API_URL}/admin/dub-jobs/${id}`, {
     headers: authHeaders(),

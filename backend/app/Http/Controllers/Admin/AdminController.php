@@ -833,6 +833,46 @@ class AdminController extends Controller
         ]);
     }
 
+    /** DELETE /api/admin/dub-jobs/{id}
+     *  Clear a finished dub: delete the job's files, and if the
+     *  movie still uses this job's video, take it off the movie and
+     *  delete the published file too. */
+    public function deleteDubJob(string $id): JsonResponse
+    {
+        if (!preg_match('/^[A-Za-z0-9]+$/', $id)) {
+            return response()->json(['message' => 'Bad job id.'], 404);
+        }
+        $dir = storage_path('app/dub-jobs/' . $id);
+        $jobFile = $dir . '/job.json';
+        if (!is_file($jobFile)) {
+            return response()->json(['message' => 'Job not found.'], 404);
+        }
+        $job = json_decode((string) file_get_contents($jobFile), true) ?: [];
+        $relative = 'videos/dubbed-' . $id . '.mp4';
+        $url = url('/storage/' . $relative);
+        $detached = false;
+        if (!empty($job['movie_id'])) {
+            $movie = Movie::find($job['movie_id']);
+            if ($movie && $movie->video_url === $url) {
+                $movie->video_url = null;
+                $movie->save();
+                $detached = true;
+            }
+        }
+        if ($detached) {
+            $publicPath = Storage::disk('public')->path($relative);
+            if (is_file($publicPath)) {
+                @unlink($publicPath);
+            }
+        }
+        \Illuminate\Support\Facades\File::deleteDirectory($dir);
+        return response()->json([
+            'message' => $detached
+                ? 'Cleared: the video was removed from the movie and its files deleted.'
+                : 'Cleared: the job files were deleted.',
+        ]);
+    }
+
     /** GET /api/admin/khmer-videos
      *  The library of finished Khmer dubs: every dub job whose video
      *  file exists, newest first, ready to preview and to attach to

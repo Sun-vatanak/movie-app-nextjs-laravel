@@ -19,6 +19,7 @@ import {
   startDownloadJob,
   fetchDownloadJob,
   startDubJob,
+  deleteDubJob,
   startLocalDubJob,
   saveAdminMovie,
   translateAdminSrt,
@@ -349,6 +350,20 @@ export default function AdminDashboard() {
     );
     return () => window.clearInterval(t);
   }, [jobStartedAt, job?.status]);
+
+  async function onClearJob() {
+    if (!job) return;
+    if (!window.confirm("Clear this video? It will be removed from the movie and all of its files deleted. This cannot be undone.")) return;
+    try {
+      await deleteDubJob(job.id);
+      setJob(null);
+      setJobId(null);
+      setPipeError("");
+      loadAll().catch(() => {});
+    } catch (e) {
+      setPipeError(e instanceof Error ? e.message : "Could not clear the video.");
+    }
+  }
 
   // Poll the running dub job until it finishes.
   useEffect(() => {
@@ -879,6 +894,11 @@ export default function AdminDashboard() {
                 <p className="job-step">{STEP_LABELS[job.step] ?? job.step}{job.detail ? ` (${job.detail})` : ""}{job.status === "running" && elapsed > 0 ? ` · ${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}` : ""}</p>
                 {job.status === "done" && job.video_url && (
                   <video className="job-video" src={job.video_url} controls preload="metadata" />
+                )}
+                {(job.status === "done" || job.status === "error") && (
+                  <div className="tool-row">
+                    <button className="close-btn" onClick={onClearJob}>Clear this video — remove it and delete its files</button>
+                  </div>
                 )}
                 {job.log && <pre className="job-log">{job.log}</pre>}
               </div>

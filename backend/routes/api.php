@@ -43,6 +43,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/khmer-videos', [AdminController::class, 'khmerVideos']);
         Route::post('/audio-jobs', [AdminController::class, 'startAudioJob']);
         Route::get('/audio-jobs/{id}', [AdminController::class, 'audioJob']);
+        Route::delete('/dub-jobs/{id}', [AdminController::class, 'deleteDubJob']);
         Route::get('/khmer-audios', [AdminController::class, 'khmerAudios']);
         Route::post('/khmer-videos/attach', [AdminController::class, 'attachKhmerVideo']);
         Route::get('/download-jobs/{id}', [AdminController::class, 'downloadJob']);
