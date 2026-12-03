@@ -68,8 +68,9 @@ export default function DashShell({
           </div>
 
           <nav className="side-nav" aria-label="Main">
-            {isAdminPage
-              ? adminNav.map((item) => (
+            {isAdminPage ? (
+              <>
+                {adminNav.map((item) => (
                   <button
                     key={item.id}
                     className={adminTab === item.id ? "side-link side-link-active" : "side-link"}
@@ -78,26 +79,36 @@ export default function DashShell({
                     <span className="side-icon"><item.Icon size={19} /></span>
                     {item.label}
                   </button>
-                ))
-              : browseNav.map((item) => (
-                  <a key={item.label} className="side-link" href="/">
-                    <span className="side-icon"><item.Icon size={19} /></span>
-                    {item.label}
-                  </a>
                 ))}
+                <a className="side-link" href="/pricing">
+                  <span className="side-icon"><PricingIcon size={19} /></span>Pricing
+                </a>
+              </>
+            ) : (
+              browseNav.map((item) => (
+                <a key={item.label} className="side-link" href="/">
+                  <span className="side-icon"><item.Icon size={19} /></span>
+                  {item.label}
+                </a>
+              ))
+            )}
           </nav>
 
           <div className="side-bottom">
-            <a className={active === "pricing" ? "side-link side-link-active" : "side-link"} href="/pricing">
-              <span className="side-icon"><PricingIcon size={19} /></span>Pricing
-            </a>
-            <a className={active === "account" ? "side-link side-link-active" : "side-link"} href="/account">
-              <span className="side-icon"><SettingsIcon size={19} /></span>Settings
-            </a>
-            {!isAdminPage && user?.role === "admin" && (
-              <a className="side-link" href="/admin">
-                <span className="side-icon"><AdminIcon size={19} /></span>Admin
-              </a>
+            {!isAdminPage && (
+              <>
+                <a className={active === "pricing" ? "side-link side-link-active" : "side-link"} href="/pricing">
+                  <span className="side-icon"><PricingIcon size={19} /></span>Pricing
+                </a>
+                <a className={active === "account" ? "side-link side-link-active" : "side-link"} href="/account">
+                  <span className="side-icon"><SettingsIcon size={19} /></span>Settings
+                </a>
+                {user?.role === "admin" && (
+                  <a className="side-link" href="/admin">
+                    <span className="side-icon"><AdminIcon size={19} /></span>Admin
+                  </a>
+                )}
+              </>
             )}
             <ThemeToggle className="side-link" label />
           </div>
