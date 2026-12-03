@@ -228,11 +228,11 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
                   <img className="hero-img" src={featured.poster_url} alt="" />
                   <div className="hero-shade" />
                   <span className="hero-badge">Trending Movie</span>
+                  <div className="hero-tags hero-tags-top">
+                    <span className="tag">{featured.genre}</span>
+                    <span className="tag tag-soft"><StarIcon size={12} className="inline-icon" /> {featured.rating.toFixed(1)}</span>
+                  </div>
                   <div className="hero-content">
-                    <div className="hero-tags">
-                      <span className="tag">{featured.genre}</span>
-                      <span className="tag tag-soft"><StarIcon size={12} className="inline-icon" /> {featured.rating.toFixed(1)}</span>
-                    </div>
                     <h1>{featured.title}</h1>
                     <p>{featured.description}</p>
                     <div className="hero-actions">
@@ -302,7 +302,6 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
                         </span>
                         <span className="continue-progress"><span style={{ width: `${pct}%` }} /></span>
                       </button>
-                      {!isBig && <h3>{movie.title}</h3>}
                     </article>
                   );
                 })}
