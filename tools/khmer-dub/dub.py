@@ -145,7 +145,8 @@ def download_video(url, work):
     """Download just the video file, trying each route in turn."""
     base = ytdlp_cmd() + _impersonate_args() + [
         "--sleep-requests", "1",
-        "-f", "mp4/best",
+        "-f", "bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b",
+        "--merge-output-format", "mp4",
         "-o", os.path.join(work, "video.%(ext)s"),
     ]
     for label, extra in _routes():
@@ -456,7 +457,10 @@ def run_pipeline():
 
     # ---- 4. Mix into the trailer ---------------------------------------
     progress("mixing")
-    if args.replace_audio:
+    no_audio = not has_audio(trailer)
+    if no_audio and not args.replace_audio:
+        print("The downloaded video has no sound track - using the Khmer voice alone.")
+    if args.replace_audio or no_audio:
         run([FFMPEG, "-y", "-i", trailer, "-i", dub_wav,
              "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-shortest", args.out])
     else:
@@ -465,6 +469,21 @@ def run_pipeline():
              "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-shortest", args.out])
     print("Done:", args.out)
     progress("done", os.path.abspath(args.out))
+
+
+def has_audio(path):
+    """True if the media file has an audio stream (ffprobe)."""
+    if not FFPROBE:
+        return True
+    try:
+        out = subprocess.run(
+            [FFPROBE, "-v", "error", "-select_streams", "a",
+             "-show_entries", "stream=index", "-of", "csv=p=0", path],
+            capture_output=True, text=True, timeout=60,
+        )
+        return bool(out.stdout.strip())
+    except Exception:
+        return True
 
 
 def probe_duration(path):
