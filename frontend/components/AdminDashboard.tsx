@@ -27,6 +27,9 @@ import {
   type AdminMovie,
   type AdminUser,
   type DubJob,
+  type KhmerVideo,
+  fetchKhmerVideos,
+  attachKhmerVideo,
   type SrtCue,
 } from "@/lib/admin";
 
@@ -115,6 +118,11 @@ export default function AdminDashboard() {
   const [dlError, setDlError] = useState("");
   const [dlJob, setDlJob] = useState<DubJob | null>(null);
   const [dlJobId, setDlJobId] = useState<string | null>(null);
+  const [khmerVideos, setKhmerVideos] = useState<KhmerVideo[]>([]);
+  const [khmerLoaded, setKhmerLoaded] = useState(false);
+  const [attachMovieId, setAttachMovieId] = useState("");
+  const [attachNotice, setAttachNotice] = useState("");
+  const [attachingId, setAttachingId] = useState<string | null>(null);
   const [pipeError, setPipeError] = useState("");
   const [jobId, setJobId] = useState<string | null>(null);
   const [jobStartedAt, setJobStartedAt] = useState<number | null>(null);
@@ -261,12 +269,49 @@ export default function AdminDashboard() {
     };
   }, [dlJobId]);
 
+  async function refreshKhmer() {
+    try {
+      setKhmerVideos(await fetchKhmerVideos());
+    } catch {
+      // The library is best-effort; the rest of the tab still works.
+    } finally {
+      setKhmerLoaded(true);
+    }
+  }
+
+  // Load the Khmer library when the AI Tools tab opens.
+  useEffect(() => {
+    if (tab === "tools") refreshKhmer();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
+
+  async function onAttachKhmer(jobId: string) {
+    if (!attachMovieId) return;
+    setAttachingId(jobId);
+    setAttachNotice("");
+    try {
+      const msg = await attachKhmerVideo(jobId, Number(attachMovieId));
+      setAttachNotice(msg + " ✓");
+      refreshKhmer();
+    } catch (e) {
+      setAttachNotice(e instanceof Error ? e.message : "Could not attach the video.");
+    } finally {
+      setAttachingId(null);
+    }
+  }
+
   // Auto-pick the first movie so Start is ready to press.
   useEffect(() => {
     if (!pipeMovieId && movies.length > 0) {
       setPipeMovieId(String(movies[0].id));
     }
   }, [movies, pipeMovieId]);
+
+  useEffect(() => {
+    if (!attachMovieId && movies.length > 0) {
+      setAttachMovieId(String(movies[0].id));
+    }
+  }, [movies, attachMovieId]);
 
   // Tick the elapsed-time clock while a job runs.
   useEffect(() => {
@@ -812,6 +857,29 @@ export default function AdminDashboard() {
               </div>
             )}
             <p className="meta">First time only, the Mac needs the tools installed in Terminal: <code>pip3 install yt-dlp deep-translator voxcpm soundfile numpy curl-cffi</code> and <code>brew install ffmpeg</code>. The voice step is slow on a Mac without a graphics card, and Khmer is not in VoxCPM2's official language list, so the voice may not sound perfect - the translated subtitles are exact.</p>
+          </div>
+
+          <div className="tool-card">
+            <h3>My Khmer Videos 🎞️</h3>
+            <p className="meta">Every finished Khmer dub you have made, newest first. Preview a video here, then attach it to any movie - useful when a dub finished but was attached to the wrong movie, or you want to reuse it.</p>
+            <div className="tool-row">
+              <select value={attachMovieId} onChange={(e) => setAttachMovieId(e.target.value)} aria-label="Attach to movie">
+                <option value="">Choose a movie…</option>
+                {movies.map((m) => (<option key={m.id} value={m.id}>{m.title}</option>))}
+              </select>
+              <button className="primary-btn" onClick={refreshKhmer}>Refresh list</button>
+            </div>
+            {attachNotice && <p className="meta"><strong>{attachNotice}</strong></p>}
+            {khmerLoaded && khmerVideos.length === 0 && <p className="meta">No finished Khmer videos yet - when a dub completes, it will appear here.</p>}
+            {khmerVideos.map((v) => (
+              <div key={v.job_id} className="job-status">
+                <p className="job-step">{v.movie_title} · {new Date(v.created_at).toLocaleString()} · {v.seconds === 0 ? "Full video" : `Trailer ${v.seconds}s`} · {(v.size / (1024 * 1024)).toFixed(1)} MB{v.attached_to ? ` · Now on: ${v.attached_to}` : ""}</p>
+                <video className="job-video" src={v.video_url} controls preload="metadata" />
+                <div className="tool-row">
+                  <button className="primary-btn" disabled={!attachMovieId || attachingId === v.job_id} onClick={() => onAttachKhmer(v.job_id)}>{attachingId === v.job_id ? "Attaching…" : "Attach to the chosen movie"}</button>
+                </div>
+              </div>
+            ))}
           </div>
 
           <div className="tool-card">

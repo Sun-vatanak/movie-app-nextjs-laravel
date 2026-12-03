@@ -833,6 +833,80 @@ class AdminController extends Controller
         ]);
     }
 
+    /** GET /api/admin/khmer-videos
+     *  The library of finished Khmer dubs: every dub job whose video
+     *  file exists, newest first, ready to preview and to attach to
+     *  any movie. */
+    public function khmerVideos(): JsonResponse
+    {
+        $items = [];
+        foreach (glob(storage_path('app/dub-jobs/*'), GLOB_ONLYDIR) ?: [] as $dir) {
+            $jobFile = $dir . '/job.json';
+            if (!is_file($jobFile)) {
+                continue;
+            }
+            $job = json_decode((string) file_get_contents($jobFile), true) ?: [];
+            $id = $job['id'] ?? basename($dir);
+            $relative = 'videos/dubbed-' . $id . '.mp4';
+            $publicPath = Storage::disk('public')->path($relative);
+            if (!is_file($publicPath) && is_file($dir . '/trailer_khmer.mp4')) {
+                // Finished but never picked up by a poll: publish it now.
+                @mkdir(dirname($publicPath), 0777, true);
+                @copy($dir . '/trailer_khmer.mp4', $publicPath);
+            }
+            if (!is_file($publicPath)) {
+                continue;
+            }
+            $movie = Movie::find($job['movie_id'] ?? 0);
+            $items[] = [
+                'job_id' => $id,
+                'movie_id' => $job['movie_id'] ?? null,
+                'movie_title' => $movie?->title ?? '(movie deleted)',
+                'source' => $job['url'] ?? '',
+                'seconds' => (int) ($job['seconds'] ?? 0),
+                'video_url' => url('/storage/' . $relative),
+                'size' => filesize($publicPath),
+                'created_at' => date('c', filemtime($jobFile)),
+                'attached_to' => ($movie && $movie->video_url === url('/storage/' . $relative))
+                    ? $movie->title : null,
+            ];
+        }
+        usort($items, fn ($a, $b) => strcmp($b['created_at'], $a['created_at']));
+        return response()->json(['videos' => array_slice($items, 0, 60)]);
+    }
+
+    /** POST /api/admin/khmer-videos/attach  { job_id, movie_id }
+     *  Put a finished Khmer dub from the library onto a movie. */
+    public function attachKhmerVideo(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'job_id' => ['required', 'string'],
+            'movie_id' => ['required', 'exists:movies,id'],
+        ]);
+        if (!preg_match('/^[A-Za-z0-9]+$/', $data['job_id'])) {
+            return response()->json(['message' => 'Bad job id.'], 404);
+        }
+        $relative = 'videos/dubbed-' . $data['job_id'] . '.mp4';
+        $publicPath = Storage::disk('public')->path($relative);
+        if (!is_file($publicPath)) {
+            $src = storage_path('app/dub-jobs/' . $data['job_id'] . '/trailer_khmer.mp4');
+            if (is_file($src)) {
+                @mkdir(dirname($publicPath), 0777, true);
+                @copy($src, $publicPath);
+            }
+        }
+        if (!is_file($publicPath)) {
+            return response()->json(['message' => 'That Khmer video file was not found.'], 404);
+        }
+        $movie = Movie::findOrFail($data['movie_id']);
+        $movie->video_url = url('/storage/' . $relative);
+        $movie->save();
+        return response()->json([
+            'message' => 'Attached to ' . $movie->title,
+            'video_url' => $movie->video_url,
+        ]);
+    }
+
     /** GET /api/admin/dub-jobs/{id}
      *  Progress of a dub job. When it finishes, the trailer is attached
      *  to the movie automatically. */

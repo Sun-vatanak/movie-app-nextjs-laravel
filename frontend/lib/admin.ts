@@ -306,6 +306,43 @@ export async function fetchDownloadJob(id: string): Promise<DubJob> {
   return data;
 }
 
+export interface KhmerVideo {
+  job_id: string;
+  movie_id: number | null;
+  movie_title: string;
+  source: string;
+  seconds: number;
+  video_url: string;
+  size: number;
+  created_at: string;
+  attached_to: string | null;
+}
+
+/** The library of finished Khmer dubs (preview + attach to a movie). */
+export async function fetchKhmerVideos(): Promise<KhmerVideo[]> {
+  const res = await fetch(`${API_URL}/admin/khmer-videos`, {
+    headers: authHeaders(),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "Could not load the Khmer videos.");
+  return data.videos ?? [];
+}
+
+export async function attachKhmerVideo(jobId: string, movieId: number): Promise<string> {
+  const res = await fetch(`${API_URL}/admin/khmer-videos/attach`, {
+    method: "POST",
+    headers: {
+      ...authHeaders(),
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({ job_id: jobId, movie_id: movieId }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "Could not attach the video.");
+  return data.message ?? "Attached";
+}
+
 export async function fetchDubJob(id: string): Promise<DubJob> {
   const res = await fetch(`${API_URL}/admin/dub-jobs/${id}`, {
     headers: authHeaders(),
