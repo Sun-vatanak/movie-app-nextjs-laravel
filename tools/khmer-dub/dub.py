@@ -129,6 +129,18 @@ def _try(cmd):
     return subprocess.run(cmd).returncode
 
 
+def pot_provider_active():
+    """Is the bgutil PO Token provider server running on this Mac?
+    (Optional Docker helper that helps YouTube downloads pass the
+    'confirm you are not a bot' check - no account or cookies needed.)"""
+    import socket
+    try:
+        with socket.create_connection(("127.0.0.1", 4416), timeout=1):
+            return True
+    except OSError:
+        return False
+
+
 def download_video(url, work):
     """Download just the video file, trying each route in turn."""
     base = ytdlp_cmd() + _impersonate_args() + [
@@ -220,6 +232,7 @@ def run_pipeline():
 
     # ---- 1. Download video + catch Chinese subtitles -------------------
     progress("downloading")
+    print("PO token provider:", "active" if pot_provider_active() else "not running")
     sub_langs = "en,en-US,en-GB,en-orig,en.*" if args.lang == "en" else "zh-Hans,zh-Hant,zh,zh-CN,zh-TW"
     video = download_video(args.url, work)
     if not args.srt:
