@@ -927,3 +927,40 @@ button.side-link { width: 100%; text-align: left; background: none; border: 0; c
   border: 1px solid var(--border); background: var(--surface); color: var(--text);
 }
 .cat-delete { margin-top: 10px; }
+
+/* ---------- Nexify-style home: hero badge + continue-watching overlay ---------- */
+.hero-badge {
+  position: absolute; top: 14px; right: 14px; z-index: 2;
+  padding: 6px 12px; border-radius: 999px;
+  background: rgba(10, 15, 12, 0.45); color: #fff;
+  font-size: 12px; font-weight: 600;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+.continue-shade {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 55%;
+  background: linear-gradient(transparent, rgba(5, 10, 7, 0.72));
+}
+.continue-times {
+  position: absolute; left: 10px; right: 10px; bottom: 11px;
+  display: flex; justify-content: space-between;
+  color: #fff; font-size: 12px; font-weight: 600;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+.continue-progress {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 4px;
+  background: rgba(255, 255, 255, 0.35);
+}
+.continue-progress > span { display: block; height: 100%; background: var(--accent-bright); }
+.continue-big-title {
+  position: absolute; top: 12px; left: 12px; right: 12px;
+  color: #fff; font-weight: 700; font-size: 17px; text-align: left;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.5);
+}
+@media (min-width: 901px) {
+  .continue-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .continue-card-big { grid-column: 3; grid-row: 1 / span 2; }
+  .continue-card-big .continue-poster { height: 100%; }
+  .continue-card-big .continue-poster img { height: 100%; aspect-ratio: auto; }
+}

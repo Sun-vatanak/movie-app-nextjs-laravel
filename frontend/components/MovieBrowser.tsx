@@ -227,11 +227,11 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img className="hero-img" src={featured.poster_url} alt="" />
                   <div className="hero-shade" />
+                  <span className="hero-badge">Trending Movie</span>
                   <div className="hero-content">
                     <div className="hero-tags">
                       <span className="tag">{featured.genre}</span>
                       <span className="tag tag-soft"><StarIcon size={12} className="inline-icon" /> {featured.rating.toFixed(1)}</span>
-                      <span className="tag tag-soft">Trending Movie</span>
                     </div>
                     <h1>{featured.title}</h1>
                     <p>{featured.description}</p>
@@ -285,24 +285,24 @@ export default function MovieBrowser({ movies }: { movies: Movie[] }) {
                 <span className="view-all-static">View all</span>
               </div>
               <div className="continue-row">
-                {continueWatching.map((movie) => {
+                {continueWatching.map((movie, i) => {
                   const pct = progressFor(movie.id);
                   const elapsed = (movie.runtime * pct) / 100;
+                  const isBig = i === continueWatching.length - 1 && continueWatching.length >= 4;
                   return (
-                    <article key={movie.id} className="continue-card">
+                    <article key={movie.id} className={isBig ? "continue-card continue-card-big" : "continue-card"}>
                       <button className="continue-poster" onClick={() => router.push(`/watch/${movie.id}`)} aria-label={`Continue ${movie.title}`}>
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={movie.poster_url} alt={`${movie.title} poster`} loading="lazy" />
-                        <span className="continue-play"><PlayIcon size={12} /></span>
+                        <span className="continue-shade" />
+                        {isBig && <span className="continue-big-title">{movie.title}</span>}
+                        <span className="continue-times">
+                          <span>{fmtTime(elapsed)}</span>
+                          <span>{fmtTime(movie.runtime)}</span>
+                        </span>
+                        <span className="continue-progress"><span style={{ width: `${pct}%` }} /></span>
                       </button>
-                      <h3>{movie.title}</h3>
-                      <div className="progress">
-                        <span style={{ width: `${pct}%` }} />
-                      </div>
-                      <p className="time-row">
-                        <span>{fmtTime(elapsed)}</span>
-                        <span>{fmtTime(movie.runtime)}</span>
-                      </p>
+                      {!isBig && <h3>{movie.title}</h3>}
                     </article>
                   );
                 })}
