@@ -431,7 +431,7 @@ export default function AdminDashboard() {
             />
             <button className="primary-btn" type="submit">Add category</button>
           </form>
-          <div className="cat-grid">
+          <div className="admin-cat-grid">
             {displayCats.map((g) => (
               <div className="cat-card" key={g.name}>
                 <strong>{g.name}</strong>
