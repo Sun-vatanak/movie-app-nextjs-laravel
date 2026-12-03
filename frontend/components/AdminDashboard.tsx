@@ -81,7 +81,7 @@ export default function AdminDashboard() {
   // ----- AI Tools tab: one-process Khmer dub -----
   const [pipeUrl, setPipeUrl] = useState("");
   const [pipeMovieId, setPipeMovieId] = useState("");
-  const [pipeSeconds, setPipeSeconds] = useState("90");
+  const [pipeSeconds, setPipeSeconds] = useState("0");
   const [pipeError, setPipeError] = useState("");
   const [jobId, setJobId] = useState<string | null>(null);
   const [job, setJob] = useState<DubJob | null>(null);
@@ -607,19 +607,20 @@ export default function AdminDashboard() {
 
           <div className="tool-card">
             <h3>Khmer Dub - one process 🎙️</h3>
-            <p className="meta">Paste a video link, choose the movie, press Start. One process does everything: download the video, catch the Chinese subtitles, translate them to Khmer, let VoxCPM2 speak them, mix the voice into a trailer, and attach it to the movie. Only download videos you have the right to use.</p>
+            <p className="meta">Paste a video link, choose the movie, press Start. One process does everything: download the video, catch the Chinese subtitles, translate them to Khmer, let VoxCPM2 speak them, mix the voice in, and attach it to the movie. Only download videos you have the right to use.</p>
             <div className="tool-row">
               <input type="text" placeholder="Video page or file link (YouTube, Bilibili, mp4...)" value={pipeUrl} onChange={(e) => setPipeUrl(e.target.value)} aria-label="Video link" />
               <select value={pipeMovieId} onChange={(e) => setPipeMovieId(e.target.value)} aria-label="Movie">
                 <option value="">Choose a movie…</option>
                 {movies.map((m) => (<option key={m.id} value={m.id}>{m.title}</option>))}
               </select>
-              <select value={pipeSeconds} onChange={(e) => setPipeSeconds(e.target.value)} aria-label="Trailer length">
+              <select value={pipeSeconds} onChange={(e) => setPipeSeconds(e.target.value)} aria-label="Length">
+                <option value="0">Full video - same length as your video</option>
                 <option value="60">Trailer: 60 seconds</option>
                 <option value="90">Trailer: 90 seconds</option>
                 <option value="120">Trailer: 120 seconds</option>
               </select>
-              <button className="primary-btn" disabled={!pipeUrl.trim() || !pipeMovieId || job?.status === "running"} onClick={onStartDub}>{job?.status === "running" ? "Working…" : "Start - make Khmer trailer"}</button>
+              <button className="primary-btn" disabled={!pipeUrl.trim() || !pipeMovieId || job?.status === "running"} onClick={onStartDub}>{job?.status === "running" ? "Working…" : "Start - make Khmer version"}</button>
             </div>
             {pipeError && <p className="form-error">{pipeError}</p>}
             {job && (

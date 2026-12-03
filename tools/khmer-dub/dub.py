@@ -84,6 +84,7 @@ def run_pipeline():
     ap.add_argument("--url", required=True, help="Video page (YouTube, Bilibili, ...) or a direct video file link")
     ap.add_argument("--srt", default=None, help="Chinese subtitle .srt file (skip if the site provides subtitles)")
     ap.add_argument("--seconds", type=int, default=90, help="Trailer length in seconds (default 90)")
+    ap.add_argument("--full", action="store_true", help="Dub the whole video: the length follows the video itself")
     ap.add_argument("--out", default="trailer_khmer.mp4", help="Output file (default trailer_khmer.mp4)")
     ap.add_argument("--replace-audio", action="store_true", help="Replace the original audio instead of mixing it quietly underneath")
     ap.add_argument("--progress", default=None, help="Write JSON progress to this file (used by the admin panel)")
@@ -122,11 +123,23 @@ def run_pipeline():
         srt_path = subs[0]
     print("Subtitle file:", srt_path)
 
+    # ---- Full mode: the length follows the video itself -----------------
+    if args.full:
+        dur = probe_duration(video)
+        if not dur:
+            sys.exit("Could not read the video length. Try a trailer length instead.")
+        args.seconds = int(dur) + 1
+        print(f"Full video mode: {int(dur)} seconds.")
+        progress("cutting", f"full video, {int(dur)}s")
+
     # ---- Cut the trailer ----------------------------------------------
     trailer = os.path.join(work, "trailer_src.mp4")
     progress("cutting")
-    run(["ffmpeg", "-y", "-i", video, "-t", str(args.seconds),
-         "-c:v", "libx264", "-c:a", "aac", trailer])
+    cut_cmd = ["ffmpeg", "-y", "-i", video]
+    if not args.full:
+        cut_cmd += ["-t", str(args.seconds)]
+    cut_cmd += ["-c:v", "libx264", "-c:a", "aac", trailer]
+    run(cut_cmd)
 
     cues = [c for c in parse_srt(srt_path) if c["start"] < args.seconds]
     if not cues:
@@ -190,6 +203,28 @@ def run_pipeline():
              "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-shortest", args.out])
     print("Done:", args.out)
     progress("done", os.path.abspath(args.out))
+
+
+def probe_duration(path):
+    """Length of a media file in seconds (ffprobe, ffmpeg fallback)."""
+    try:
+        out = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+             "-of", "csv=p=0", path],
+            capture_output=True, text=True, timeout=60,
+        )
+        return float(out.stdout.strip())
+    except Exception:
+        pass
+    try:
+        out = subprocess.run(["ffmpeg", "-i", path],
+                             capture_output=True, text=True, timeout=60)
+        m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", out.stderr)
+        if m:
+            return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+    except Exception:
+        pass
+    return None
 
 
 def main():

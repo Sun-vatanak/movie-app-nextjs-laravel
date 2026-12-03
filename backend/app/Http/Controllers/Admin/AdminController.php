@@ -326,7 +326,7 @@ class AdminController extends Controller
         $data = $request->validate([
             'url' => ['required', 'url'],
             'movie_id' => ['required', 'exists:movies,id'],
-            'seconds' => ['nullable', 'integer', 'in:60,90,120'],
+            'seconds' => ['nullable', 'integer', 'in:0,60,90,120'],
         ]);
 
         $script = null;
@@ -364,7 +364,7 @@ class AdminController extends Controller
         ]));
 
         $cmd = sprintf(
-            'cd %s && nohup %s %s --url %s --seconds %d --out %s --progress %s > %s 2>&1 &',
+            'cd %s && nohup %s %s --url %s --seconds %d --out %s --progress %s%s > %s 2>&1 &',
             escapeshellarg($dir),
             escapeshellarg($python),
             escapeshellarg($script),
@@ -372,6 +372,7 @@ class AdminController extends Controller
             (int) ($data['seconds'] ?? 90),
             escapeshellarg($dir . '/trailer_khmer.mp4'),
             escapeshellarg($dir . '/progress.json'),
+            (int) ($data['seconds'] ?? 90) === 0 ? ' --full' : '',
             escapeshellarg($dir . '/log.txt')
         );
         exec($cmd);
