@@ -853,6 +853,17 @@ def run_pipeline():
     for gname, idxs in groups.items():
         g_ref = os.path.join(resume_dir, f"reference_{gname}.wav")
         references[gname] = g_ref
+        # A saved voice profile wins: if the user has given a voice to
+        # copy (a reference clip in ~/.khmer-dub-voices/<gender>.wav,
+        # taken from a video whose sound they like), every line of
+        # this gender is cloned from THAT voice instead.
+        profile = os.path.expanduser(f"~/.khmer-dub-voices/{gname}.wav")
+        if os.path.isfile(profile):
+            references[gname] = profile
+            refs_done[gname] = True
+            print(f"Using your saved {gname} voice for the {gname} lines "
+                  "- cloned from your reference clip.")
+            continue
         ref_j = max(idxs, key=lambda j: len(cues[j]["km"]))
         if ref_j in done and refs_done.get(gname) and os.path.isfile(g_ref):
             print(f"Resuming: the {gname} voice was already cloned from "
