@@ -793,6 +793,22 @@ def run_pipeline():
 
     def place(i, cue, wav, limit=None):
         wav = np.asarray(wav, dtype=np.float32).reshape(-1)
+        # Smooth, even sound: level every line to the same loudness
+        # (the model makes some lines loud and some quiet), cap the
+        # peaks, and fade each line's edges so lines join without
+        # clicks or pops.
+        if len(wav):
+            rms = float(np.sqrt(np.mean(wav ** 2)))
+            if rms > 1e-4:
+                wav = wav * (0.18 / rms)
+                peak = float(np.max(np.abs(wav)))
+                if peak > 0.95:
+                    wav = wav * (0.95 / peak)
+            fade = min(int(0.04 * SAMPLE_RATE), len(wav) // 2)
+            if fade > 0:
+                ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)
+                wav[:fade] = wav[:fade] * ramp
+                wav[-fade:] = wav[-fade:] * ramp[::-1]
         start = int(cue["start"] * SAMPLE_RATE)
         end = min(int((limit if limit is not None else cue["end"]) * SAMPLE_RATE), total)
         room = max(0, end - start)
@@ -804,7 +820,7 @@ def run_pipeline():
         progress("speaking", f"{i}/{len(cues)}")
         return wav
 
-    est = max(1, round(len(cues) * 15 / 60))
+    est = max(1, round(len(cues) * 25 / 60))
     print(f"Voice step: {len(cues)} lines - roughly {est} minutes on this Mac...")
 
     refs_done = dict(resume_state.get("refs_done") or {}) if resume_voice else {}
@@ -846,7 +862,7 @@ def run_pipeline():
               f"longest {gname} line), then cloning it for the other "
               f"{gname} lines...")
         ref_wav = place(ref_j + 1, cues[ref_j], model.generate(
-            text=cues[ref_j]["km"], cfg_value=2.0, inference_timesteps=10),
+            text=cues[ref_j]["km"], cfg_value=2.0, inference_timesteps=20),
             limit=cue_limits[ref_j])
         sf.write(g_ref, ref_wav, SAMPLE_RATE)
         done.add(ref_j)
@@ -858,7 +874,7 @@ def run_pipeline():
         if (i - 1) in done:
             continue
         wav = model.generate(text=cue["km"], cfg_value=2.0,
-                             inference_timesteps=10,
+                             inference_timesteps=20,
                              reference_wav_path=references[cue.get("voice") or "male"])
         place(i, cue, wav, limit=cue_limits[i - 1])
         done.add(i - 1)
