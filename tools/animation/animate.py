@@ -3,7 +3,12 @@
 
 Reads a job folder:
   lines.json   {"lines": [{"voice": "male"|"female", "text": "...",
-                           "scene": 1}, ...]}
+                           "scene": 1}, ...],
+                "translate": false}
+               With "translate": true the line texts are treated as
+               English and translated to Khmer first (the same
+               four-route translator as the dub tool); the Khmer is
+               spoken and used for the subtitles.
   scene-<k>.<ext>   one picture per scene number used by the lines
   line-<i>.wav      (optional) a pre-made voice line; when a line's wav
                     is missing it is spoken here with VoxCPM2, cloned
@@ -68,6 +73,105 @@ def level(wav):
         wav[:fade] *= np.linspace(0.0, 1.0, fade, dtype=np.float32)
         wav[-fade:] *= np.linspace(1.0, 0.0, fade, dtype=np.float32)
     return wav
+
+
+def translate_to_khmer(text, src_code="en"):
+    """Same four independent routes as the dub tool; returns
+    (khmer_text, error) - khmer_text is None when every route fails.
+    A route counts only when its answer differs from the source."""
+    import urllib.parse
+    errors = []
+
+    def try_google():
+        q = urllib.parse.urlencode({
+            "client": "gtx", "sl": src_code, "tl": "km", "dt": "t",
+            "q": text})
+        req = urllib.request.Request(
+            "https://translate.googleapis.com/translate_a/single?" + q,
+            headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            data = json.loads(r.read().decode("utf-8"))
+        out = "".join(p[0] for p in data[0] if p and p[0]).strip()
+        if not out or out == text:
+            raise ValueError("google returned the source text")
+        return out
+
+    def try_deep():
+        from deep_translator import GoogleTranslator
+        out = GoogleTranslator(source=src_code, target="km") \
+            .translate(text).strip()
+        if not out or out == text:
+            raise ValueError("deep-translator returned the source text")
+        return out
+
+    def try_microsoft():
+        auth = urllib.request.urlopen(urllib.request.Request(
+            "https://edge.microsoft.com/translate/auth",
+            headers={"User-Agent": "Mozilla/5.0"}), timeout=20) \
+            .read().decode()
+        body = json.dumps([{"Text": text}]).encode()
+        req = urllib.request.Request(
+            "https://api.cognitive.microsofttranslator.com/translate"
+            f"?from={src_code}&to=km&api-version=3.0",
+            data=body, headers={
+                "Authorization": "Bearer " + auth,
+                "Content-Type": "application/json",
+                "User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            data = json.loads(r.read().decode("utf-8"))
+        out = data[0]["translations"][0]["text"].strip()
+        if not out or out == text:
+            raise ValueError("microsoft returned the source text")
+        return out
+
+    def try_mymemory():
+        q = urllib.parse.urlencode({"q": text,
+                                    "langpair": f"{src_code}|km"})
+        req = urllib.request.Request(
+            "https://api.mymemory.translated.net/get?" + q,
+            headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            data = json.loads(r.read().decode("utf-8"))
+        out = data["responseData"]["translatedText"].strip()
+        if not out or out.lower() == text.lower():
+            raise ValueError("mymemory echoed the source text")
+        return out
+
+    for name, fn in (("google", try_google), ("deep", try_deep),
+                     ("microsoft", try_microsoft),
+                     ("mymemory", try_mymemory)):
+        try:
+            return fn(), None
+        except Exception as e:
+            errors.append(f"{name}: {e}")
+    return None, "; ".join(errors)
+
+
+def maybe_translate(job, lines):
+    """With lines.json "translate": true, turn English line texts
+    into Khmer before speaking. Aborts when EVERY line fails (the
+    same honesty rule as the dub tool: never fake it)."""
+    with open(os.path.join(job, "lines.json"), encoding="utf-8") as f:
+        data = json.load(f)
+    if not data.get("translate"):
+        return lines
+    progress("translating", "translating the story to Khmer")
+    out, failed = [], 0
+    for line in lines:
+        kh, err = translate_to_khmer(line["text"])
+        if kh:
+            print(f"Translated: {line['text'][:40]} -> {kh[:40]}",
+                  flush=True)
+            out.append({**line, "text": kh})
+        else:
+            print(f"Translation failed for one line ({err}); "
+                  "keeping the original text for it.", flush=True)
+            failed += 1
+            out.append(line)
+    if failed == len(lines):
+        raise RuntimeError("Translation failed for every line - "
+                           "check the internet connection.")
+    return out
 
 
 def speak(job, lines):
@@ -255,6 +359,7 @@ def main():
             lines = json.load(f)["lines"]
         if not lines:
             raise RuntimeError("The story has no lines.")
+        lines = maybe_translate(args.job, lines)
         speak(args.job, lines)
         progress("building", "putting the video together")
         build(args.job, lines, find_ffmpeg())

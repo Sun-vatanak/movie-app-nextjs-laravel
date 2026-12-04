@@ -1267,6 +1267,7 @@ class AdminController extends Controller
             'title' => ['nullable', 'string', 'max:120'],
             'movie_id' => ['nullable', 'exists:movies,id'],
             'lines' => ['required', 'string'],
+            'translate' => ['nullable', 'boolean'],
         ]);
         $lines = json_decode($data['lines'], true);
         if (!is_array($lines) || count($lines) < 1 || count($lines) > 12) {
@@ -1361,7 +1362,7 @@ class AdminController extends Controller
             }
         }
 
-        file_put_contents($dir . '/lines.json', json_encode(['lines' => $clean], JSON_UNESCAPED_UNICODE));
+        file_put_contents($dir . '/lines.json', json_encode(['lines' => $clean, 'translate' => !empty($data['translate'])], JSON_UNESCAPED_UNICODE));
         file_put_contents($dir . '/job.json', json_encode([
             'id' => $id,
             'title' => $data['title'] ?? '',

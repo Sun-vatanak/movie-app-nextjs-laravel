@@ -49,7 +49,7 @@ instead of guessing, and say honestly what is tested and what is not.
 
 ## Admin AI Tools (Admin → AI Tools)
 
-Five cards plus a subtitle translator, backed by Python tools in `tools/`:
+Six cards plus a subtitle translator, backed by Python tools in `tools/`:
 
 1. **Khmer Dub** (`tools/khmer-dub/dub.py`) — one process: get a video
    (link, upload, or Mac file path) → subtitles (download, provided
@@ -83,11 +83,23 @@ Five cards plus a subtitle translator, backed by Python tools in `tools/`:
    story as lines (each line picks the saved male/female Khmer voice
    and a scene number) and gives one picture per scene; the tool speaks
    the lines with the voice profiles and assembles a vertical
-   1080x1920 video (slow zoom per scene, burned-in Khmer subtitles via
-   libass + Noto Sans Khmer), optionally attached to a movie. First
-   episode (Dara & Yeay, "The Heavy Basket") was produced with Muse
-   as director in chat; the project lives at `~/workspace/khmer-avatar-videos`
-   on Muse's machine (character bible + scripts + scene images).
+   1080x1920 video (camera moves cycle per scene — zoom in, zoom out,
+   pan right, pan left — with 0.5s crossfades; burned-in Khmer
+   subtitles via libass + Noto Sans Khmer), optionally attached to a
+   movie. The card also takes a pasted story (one line per row,
+   optional "voice | scene | text" prefixes) and an auto-translate
+   option: English lines are translated to Khmer by the same
+   four-route translator as the dub tool before speaking. Saved voice
+   profiles can be previewed in the card (`GET /api/admin/voice-profiles`).
+   Scene pictures are drawn by Muse in chat (the app has no image
+   generator). First episodes (Dara & Yeay, "The Heavy Basket";
+   "Rnuth the Pro Player") were produced with Muse as director in
+   chat; the project lives at `~/workspace/khmer-avatar-videos` on
+   Muse's machine (character bible + scripts + scene images).
+6. **Video Joiner** (`tools/video-join/join.py`) — puts up to 10 clips
+   (uploads and/or Mac file paths) together into ONE full video;
+   every clip is normalized to the first clip's size, silent clips
+   get a silent track, output is a single mp4.
 
 Uploads are capped at 6 GB end-to-end (Herd nginx + PHP + app
 validation). If the 2 MB limit ever returns after a Herd update, the

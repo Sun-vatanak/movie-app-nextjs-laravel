@@ -147,6 +147,8 @@ export default function AdminDashboard() {
   const [joinJob, setJoinJob] = useState<DubJob | null>(null);
   const [joinJobId, setJoinJobId] = useState<string | null>(null);
   const [voiceProfiles, setVoiceProfiles] = useState<VoiceProfile[]>([]);
+  const [animStory, setAnimStory] = useState("");
+  const [animTranslate, setAnimTranslate] = useState(false);
   const [audFile, setAudFile] = useState<File | null>(null);
   const [audPath, setAudPath] = useState("");
   const [audLang, setAudLang] = useState("zh");
@@ -304,6 +306,42 @@ export default function AdminDashboard() {
     };
   }, [dlJobId]);
 
+  /** Fill the line rows from the pasted story. One line per row of
+   *  text; optional prefixes: "male | 2 | text", "female | text" or
+   *  just the text (male voice, scenes in order). */
+  function onUseStory() {
+    setAnimError("");
+    const parsed: AnimationLine[] = [];
+    for (const raw of animStory.split("\n")) {
+      const row = raw.trim();
+      if (!row) continue;
+      const parts = row.split("|").map((p) => p.trim());
+      let voice: AnimationLine["voice"] = "male";
+      let scene = Math.min(parsed.length + 1, 6);
+      let text = row;
+      const isVoice = (v: string) => ["male", "m", "female", "f"].includes(v.toLowerCase());
+      if (parts.length >= 3 && isVoice(parts[0])) {
+        voice = parts[0].toLowerCase().startsWith("f") ? "female" : "male";
+        const sc = Number(parts[1]);
+        if (sc >= 1 && sc <= 6) scene = sc;
+        text = parts.slice(2).join(" | ");
+      } else if (parts.length === 2 && isVoice(parts[0])) {
+        voice = parts[0].toLowerCase().startsWith("f") ? "female" : "male";
+        text = parts[1];
+      } else if (parts.length === 2 && Number(parts[0]) >= 1 && Number(parts[0]) <= 6) {
+        scene = Number(parts[0]);
+        text = parts[1];
+      }
+      if (text) parsed.push({ voice, text, scene });
+      if (parsed.length >= 12) break;
+    }
+    if (!parsed.length) {
+      setAnimError("The story box is empty - paste one line per row first.");
+      return;
+    }
+    setAnimLines(parsed);
+  }
+
   async function onStartAnimation() {
     setAnimError("");
     const lines = animLines.filter((l) => l.text.trim());
@@ -322,6 +360,7 @@ export default function AdminDashboard() {
     form.set("title", animTitle);
     if (animMovieId) form.set("movie_id", animMovieId);
     form.set("lines", JSON.stringify(lines));
+    if (animTranslate) form.set("translate", "1");
     for (const s of usedScenes) {
       const f = animSceneFiles[s];
       if (f) form.set(`scene${s}`, f);
@@ -1185,13 +1224,23 @@ export default function AdminDashboard() {
                 ))}
               </select>
             </div>
+            <div className="tool-row">
+              <textarea placeholder={"Paste your story here - one line per row.\nYou can start a row with a voice and scene, like:\nmale | 1 | He thinks he is a pro player!\nfemale | 2 | Thank you, grandson."} value={animStory} onChange={(e) => setAnimStory(e.target.value)} rows={4} style={{ flex: 1 }} aria-label="Paste your story" />
+            </div>
+            <div className="tool-row">
+              <button className="list-btn" onClick={onUseStory}>Use this story</button>
+              <label className="meta" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <input type="checkbox" checked={animTranslate} onChange={(e) => setAnimTranslate(e.target.checked)} />
+                My text is English - translate it to Khmer automatically
+              </label>
+            </div>
             {animLines.map((line, i) => (
               <div className="tool-row" key={i}>
                 <select value={line.voice} onChange={(e) => setAnimLines(animLines.map((l, j) => (j === i ? { ...l, voice: e.target.value as AnimationLine["voice"] } : l)))} aria-label={`Voice for line ${i + 1}`}>
                   <option value="male">Male voice (Narrator)</option>
                   <option value="female">Female voice (Thone Chanetha)</option>
                 </select>
-                <input type="text" placeholder={`Line ${i + 1} - the Khmer words to speak`} value={line.text} onChange={(e) => setAnimLines(animLines.map((l, j) => (j === i ? { ...l, text: e.target.value } : l)))} aria-label={`Text of line ${i + 1}`} />
+                <input type="text" placeholder={`Line ${i + 1} - the words to speak (Khmer, or English with the translate box on)`} value={line.text} onChange={(e) => setAnimLines(animLines.map((l, j) => (j === i ? { ...l, text: e.target.value } : l)))} aria-label={`Text of line ${i + 1}`} />
                 <select value={line.scene} onChange={(e) => setAnimLines(animLines.map((l, j) => (j === i ? { ...l, scene: Number(e.target.value) } : l)))} aria-label={`Scene for line ${i + 1}`}>
                   {[1, 2, 3, 4, 5, 6].map((s) => (
                     <option key={s} value={s}>Scene {s}</option>
@@ -1220,7 +1269,7 @@ export default function AdminDashboard() {
             {animError && <p className="form-error">{animError}</p>}
             {animJob && (
               <div className="job-status">
-                <p className="job-step">{animJob.status === "done" ? "Done ✓" : animJob.status === "error" ? `Stopped with an error${animJob.detail ? ` - ${animJob.detail}` : ""}` : animJob.step === "speaking" ? `Speaking the lines…${animJob.detail ? ` (${animJob.detail})` : ""}` : animJob.step === "building" ? "Putting the video together…" : "Starting…"}</p>
+                <p className="job-step">{animJob.status === "done" ? "Done ✓" : animJob.status === "error" ? `Stopped with an error${animJob.detail ? ` - ${animJob.detail}` : ""}` : animJob.step === "translating" ? "Translating the story to Khmer…" : animJob.step === "speaking" ? `Speaking the lines…${animJob.detail ? ` (${animJob.detail})` : ""}` : animJob.step === "building" ? "Putting the video together…" : "Starting…"}</p>
                 {animJob.status === "done" && animJob.video_url && (
                   <>
                     <video className="job-video" src={animJob.video_url} controls preload="metadata" />
