@@ -23,6 +23,8 @@ import {
   type AnimationLine,
   startJoinJob,
   fetchJoinJob,
+  fetchVoiceProfiles,
+  type VoiceProfile,
   startDubJob,
   deleteDubJob,
   startLocalDubJob,
@@ -144,6 +146,7 @@ export default function AdminDashboard() {
   const [joinError, setJoinError] = useState("");
   const [joinJob, setJoinJob] = useState<DubJob | null>(null);
   const [joinJobId, setJoinJobId] = useState<string | null>(null);
+  const [voiceProfiles, setVoiceProfiles] = useState<VoiceProfile[]>([]);
   const [audFile, setAudFile] = useState<File | null>(null);
   const [audPath, setAudPath] = useState("");
   const [audLang, setAudLang] = useState("zh");
@@ -412,7 +415,10 @@ export default function AdminDashboard() {
 
   // Load the Khmer audio list when the AI Tools tab opens.
   useEffect(() => {
-    if (tab === "tools") refreshAudios();
+    if (tab === "tools") {
+      refreshAudios();
+      fetchVoiceProfiles().then(setVoiceProfiles).catch(() => {});
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
@@ -1159,6 +1165,17 @@ export default function AdminDashboard() {
           <div className="tool-card">
             <h3>AI Animation 🎬</h3>
             <p className="meta">Make a short vertical animation video (1080x1920, for Facebook / TikTok): write your story as lines, pick who speaks each line - your saved male or female Khmer voice - and give one picture per scene. The tool speaks the lines, puts the scenes together with a slow zoom, and burns in Khmer subtitles. Tip: ask Muse in chat to design your characters and scene pictures, like Dara and Yeay.</p>
+            {voiceProfiles.some((p) => p.url) && (
+              <div className="tool-row">
+                <span className="meta">Your voices - press play to listen, then pick per line:</span>
+                {voiceProfiles.filter((p) => p.url).map((p) => (
+                  <span key={p.gender} className="meta" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                    {p.gender === "male" ? "🎙️ Male (Narrator)" : "🎙️ Female (Thone Chanetha)"}
+                    <audio controls src={p.url ?? undefined} style={{ height: 32 }} />
+                  </span>
+                ))}
+              </div>
+            )}
             <div className="tool-row">
               <input type="text" placeholder="Video title (optional)" value={animTitle} onChange={(e) => setAnimTitle(e.target.value)} aria-label="Animation title" />
               <select value={animMovieId} onChange={(e) => setAnimMovieId(e.target.value)} aria-label="Attach the finished video to a movie">
@@ -1171,8 +1188,8 @@ export default function AdminDashboard() {
             {animLines.map((line, i) => (
               <div className="tool-row" key={i}>
                 <select value={line.voice} onChange={(e) => setAnimLines(animLines.map((l, j) => (j === i ? { ...l, voice: e.target.value as AnimationLine["voice"] } : l)))} aria-label={`Voice for line ${i + 1}`}>
-                  <option value="male">Male voice</option>
-                  <option value="female">Female voice</option>
+                  <option value="male">Male voice (Narrator)</option>
+                  <option value="female">Female voice (Thone Chanetha)</option>
                 </select>
                 <input type="text" placeholder={`Line ${i + 1} - the Khmer words to speak`} value={line.text} onChange={(e) => setAnimLines(animLines.map((l, j) => (j === i ? { ...l, text: e.target.value } : l)))} aria-label={`Text of line ${i + 1}`} />
                 <select value={line.scene} onChange={(e) => setAnimLines(animLines.map((l, j) => (j === i ? { ...l, scene: Number(e.target.value) } : l)))} aria-label={`Scene for line ${i + 1}`}>

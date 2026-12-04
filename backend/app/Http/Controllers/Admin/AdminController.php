@@ -1553,6 +1553,34 @@ class AdminController extends Controller
         return response()->json(['id' => $id, 'status' => 'running', 'step' => 'starting']);
     }
 
+    /** GET /api/admin/voice-profiles
+     *  The saved Khmer voice profiles (~/.khmer-dub-voices/male.wav
+     *  and female.wav) that the dub and animation tools clone. Copies
+     *  them to the public disk (refreshed when the source is newer)
+     *  so the admin can listen to each voice before picking it. */
+    public function voiceProfiles(): JsonResponse
+    {
+        $home = getenv('HOME') ?: '';
+        $out = [];
+        foreach (['male', 'female'] as $gender) {
+            $src = $home . '/.khmer-dub-voices/' . $gender . '.wav';
+            $url = null;
+            if ($home && is_file($src)) {
+                $relative = 'audio/profiles/' . $gender . '.wav';
+                $dest = Storage::disk('public')->path($relative);
+                @mkdir(dirname($dest), 0777, true);
+                if (!is_file($dest) || filemtime($src) > filemtime($dest)) {
+                    @copy($src, $dest);
+                }
+                if (is_file($dest)) {
+                    $url = url('/storage/' . $relative);
+                }
+            }
+            $out[] = ['gender' => $gender, 'url' => $url];
+        }
+        return response()->json($out);
+    }
+
     /** GET /api/admin/join-jobs/{id} - publishes the joined video on done. */
     public function joinJob(string $id): JsonResponse
     {

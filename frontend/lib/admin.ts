@@ -344,6 +344,22 @@ export async function fetchAnimationJob(id: string): Promise<DubJob> {
   return data;
 }
 
+export interface VoiceProfile {
+  gender: string;
+  url: string | null;
+}
+
+/** The saved Khmer voice profiles the dub/animation tools clone,
+ *  with playable URLs so the admin can listen before choosing. */
+export async function fetchVoiceProfiles(): Promise<VoiceProfile[]> {
+  const res = await fetch(`${API_URL}/admin/voice-profiles`, {
+    headers: authHeaders(),
+  });
+  const data = await res.json().catch(() => []);
+  if (!res.ok) throw new Error("Could not load the voice profiles.");
+  return data;
+}
+
 /** Video Joiner: put several clips together into ONE full video.
  *  The form carries videos[] uploads and/or a paths field (one Mac
  *  path per line). Poll fetchJoinJob for the finished video URL. */

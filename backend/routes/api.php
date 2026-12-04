@@ -44,6 +44,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/audio-jobs', [AdminController::class, 'startAudioJob']);
         Route::post('/animation-jobs', [AdminController::class, 'startAnimationJob']);
         Route::get('/animation-jobs/{id}', [AdminController::class, 'animationJob']);
+        Route::get('/voice-profiles', [AdminController::class, 'voiceProfiles']);
         Route::post('/join-jobs', [AdminController::class, 'startJoinJob']);
         Route::get('/join-jobs/{id}', [AdminController::class, 'joinJob']);
         Route::get('/audio-jobs/{id}', [AdminController::class, 'audioJob']);
