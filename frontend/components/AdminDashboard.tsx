@@ -138,6 +138,7 @@ export default function AdminDashboard() {
   ]);
   const [animSceneFiles, setAnimSceneFiles] = useState<Record<number, File | null>>({});
   const [animScenePaths, setAnimScenePaths] = useState<Record<number, string>>({});
+  const [animPoseFiles, setAnimPoseFiles] = useState<Record<string, File | null>>({});
   const [animError, setAnimError] = useState("");
   const [animJob, setAnimJob] = useState<DubJob | null>(null);
   const [animJobId, setAnimJobId] = useState<string | null>(null);
@@ -365,6 +366,10 @@ export default function AdminDashboard() {
       const f = animSceneFiles[s];
       if (f) form.set(`scene${s}`, f);
       else form.set(`scene_path${s}`, (animScenePaths[s] || "").trim());
+      for (const p of [2, 3]) {
+        const pf = animPoseFiles[`${s}-${p}`];
+        if (pf) form.set(`scene${s}pose${p}`, pf);
+      }
     }
     try {
       const job = await startAnimationJob(form);
@@ -1261,6 +1266,17 @@ export default function AdminDashboard() {
                 <span className="meta">Scene {s} picture:</span>
                 <input type="file" accept="image/*" onChange={(e) => setAnimSceneFiles({ ...animSceneFiles, [s]: e.target.files?.[0] ?? null })} aria-label={`Picture for scene ${s}`} />
                 <input type="text" placeholder="...or its path on this Mac" value={animScenePaths[s] || ""} onChange={(e) => setAnimScenePaths({ ...animScenePaths, [s]: e.target.value })} aria-label={`Picture path for scene ${s}`} />
+              </div>
+            ))}
+            {Array.from(new Set(animLines.filter((l) => l.text.trim()).map((l) => l.scene))).sort((a, b) => a - b).map((s) => (
+              <div className="tool-row" key={`poses-${s}`}>
+                <span className="meta">Scene {s} motion poses (optional - add Pose 2 and 3 and the scene MOVES like a cartoon):</span>
+                {[2, 3].map((p) => (
+                  <span key={p} className="meta" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                    Pose {p}:
+                    <input type="file" accept="image/*" onChange={(e) => setAnimPoseFiles({ ...animPoseFiles, [`${s}-${p}`]: e.target.files?.[0] ?? null })} aria-label={`Pose ${p} picture for scene ${s}`} />
+                  </span>
+                ))}
               </div>
             ))}
             <div className="tool-row">

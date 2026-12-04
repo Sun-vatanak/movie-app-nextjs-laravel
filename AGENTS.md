@@ -86,7 +86,10 @@ Six cards plus a subtitle translator, backed by Python tools in `tools/`:
    1080x1920 video (camera moves cycle per scene — zoom in, zoom out,
    pan right, pan left — with 0.5s crossfades; burned-in Khmer
    subtitles via libass + Noto Sans Khmer), optionally attached to a
-   movie. The card also takes a pasted story (one line per row,
+   movie. A scene can take up to 3 pictures (Pose 1/2/3): several
+   poses play one after another like cartoon frames — the full-motion
+   style of the Rnuth episode — while a single picture keeps the
+   camera move. The card also takes a pasted story (one line per row,
    optional "voice | scene | text" prefixes) and an auto-translate
    option: English lines are translated to Khmer by the same
    four-route translator as the dub tool before speaking. Saved voice

@@ -1336,8 +1336,10 @@ class AdminController extends Controller
         $dir = storage_path('app/animation-jobs/' . $id);
         @mkdir($dir, 0777, true);
 
-        // One picture per scene used: uploaded file wins, else a path
-        // on this Mac (copied into the job so the job is complete).
+        // Pictures per scene: pose 1 (uploaded file wins, else a path
+        // on this Mac, copied into the job) plus optional pose 2 and
+        // pose 3 uploads. Several poses make the scene MOVE - they
+        // play one after another like cartoon frames.
         foreach (array_keys($scenesUsed) as $scene) {
             $dest = null;
             if ($request->hasFile('scene' . $scene)) {
@@ -1346,19 +1348,29 @@ class AdminController extends Controller
                 if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp'])) {
                     return response()->json(['message' => 'Scene ' . $scene . ' picture must be a JPG, PNG or WebP image.'], 422);
                 }
-                $file->move($dir, 'scene-' . $scene . '.' . $ext);
+                $file->move($dir, 'scene-' . $scene . '-1.' . $ext);
                 $dest = true;
             } else {
                 $path = (string) $request->input('scene_path' . $scene, '');
                 if ($path !== '' && is_file($path)) {
                     $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION) ?: 'jpg');
-                    if (@copy($path, $dir . '/scene-' . $scene . '.' . $ext)) {
+                    if (@copy($path, $dir . '/scene-' . $scene . '-1.' . $ext)) {
                         $dest = true;
                     }
                 }
             }
             if (!$dest) {
                 return response()->json(['message' => 'Scene ' . $scene . ' has no picture yet - upload one or give its path on this Mac.'], 422);
+            }
+            foreach ([2, 3] as $pose) {
+                if ($request->hasFile('scene' . $scene . 'pose' . $pose)) {
+                    $file = $request->file('scene' . $scene . 'pose' . $pose);
+                    $ext = strtolower($file->getClientOriginalExtension() ?: 'jpg');
+                    if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp'])) {
+                        return response()->json(['message' => 'Scene ' . $scene . ' pose ' . $pose . ' picture must be a JPG, PNG or WebP image.'], 422);
+                    }
+                    $file->move($dir, 'scene-' . $scene . '-' . $pose . '.' . $ext);
+                }
             }
         }
 

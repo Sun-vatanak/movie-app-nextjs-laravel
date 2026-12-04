@@ -10,15 +10,27 @@ Reads a job folder:
                four-route translator as the dub tool); the Khmer is
                spoken and used for the subtitles.
   scene-<k>.<ext>   one picture per scene number used by the lines
+  scene-<k>-<p>.<ext>  pose pictures for scene k (p = 1, 2, 3...):
+                    when a scene has several poses they play one
+                    after another like cartoon frames (equal shares
+                    of the scene), so the scene really moves; a
+                    single picture keeps the camera-move treatment,
+                    OR several action poses for that scene:
+                    scene-<k>-a.<ext>, scene-<k>-b.<ext>,
+                    scene-<k>-c.<ext> (also -1/-2/-3). Poses play
+                    as hard-cut cartoon frames, each for an equal
+                    share of the scene, with NO zoom - so the picture
+                    does not change under a camera move. A scene
+                    with a single picture keeps the old camera move.
   line-<i>.wav      (optional) a pre-made voice line; when a line's wav
                     is missing it is spoken here with VoxCPM2, cloned
                     from the saved profiles in ~/.khmer-dub-voices/
 Writes:
-  animation.mp4     1080x1920; each scene gets a camera move (zoom
-                    in, zoom out, pan right, pan left - cycling) and
-                    scenes are joined with 0.5s crossfades; voices
-                    timed to their lines, Khmer subtitles burned in
-                    (libass)
+  animation.mp4     1080x1920; single-picture scenes get a camera
+                    move (zoom in, zoom out, pan right, pan left -
+                    cycling) and scenes are joined with 0.5s
+                    crossfades; voices timed to their lines, Khmer
+                    subtitles burned in (libass)
   <out>_khmer.srt   not produced; subtitles live in the .ass step only
 
 Speaking uses the same recipe as the dub tool: cfg 2.0, 20 inference
@@ -223,6 +235,26 @@ def ensure_font(tool_dir):
         return None
 
 
+def find_poses(job, s):
+    """Pictures for one scene, in play order.
+
+    scene-<s>.<ext> alone -> [that one picture] (old behaviour).
+    scene-<s>-a/-b/-c.<ext> (or -1/-2/-3, -pose1, ...) -> the pose
+    list, sorted by suffix. Suffixed poses win when both exist."""
+    import re
+    poses, single = [], None
+    for name in sorted(os.listdir(job)):
+        m = re.match(rf"scene-{s}(?:-([A-Za-z0-9]+))?\."
+                     r"(?:jpg|jpeg|png|webp)$", name, re.I)
+        if not m:
+            continue
+        if m.group(1):
+            poses.append(os.path.join(job, name))
+        else:
+            single = os.path.join(job, name)
+    return poses if poses else ([single] if single else [])
+
+
 def build(job, lines, ffmpeg):
     import soundfile as sf
     scenes = []
@@ -230,13 +262,10 @@ def build(job, lines, ffmpeg):
         s = int(line.get("scene") or 1)
         if s not in scenes:
             scenes.append(s)
-    img = {}
+    poses = {}
     for s in scenes:
-        for name in os.listdir(job):
-            if name.startswith(f"scene-{s}."):
-                img[s] = os.path.join(job, name)
-                break
-        if s not in img:
+        poses[s] = find_poses(job, s)
+        if not poses[s]:
             raise RuntimeError(f"No picture found for scene {s}.")
 
     dur = {}
@@ -286,48 +315,84 @@ def build(job, lines, ffmpeg):
         with open(ass_path, "w") as f:
             f.write(ass)
 
+    # One ffmpeg input per pose picture (scenes keep their order);
+    # audio inputs follow after all the pictures.
+    flat = [(s, p) for s in scenes for p in poses[s]]
     cmd = [ffmpeg, "-y"]
-    for s in scenes:
-        cmd += ["-loop", "1", "-i", img[s]]
+    for _, p in flat:
+        cmd += ["-loop", "1", "-i", p]
     for i in range(1, len(lines) + 1):
         cmd += ["-i", os.path.join(job, f"line-{i}.wav")]
     fc = []
+    scene_label = {}
     for k, s in enumerate(scenes):
-        frames = max(1, int(scene_dur[s] * FPS))
-        # Camera move cycles per scene: zoom in, zoom out, pan right,
-        # pan left - so consecutive scenes never move the same way.
-        mode = k % 4
-        if mode == 0:
-            zp = (f"z='1+0.08*on/{frames}':x='iw/2-(iw/zoom/2)':"
-                  f"y='ih/2-(ih/zoom/2)'")
-        elif mode == 1:
-            zp = (f"z='1.08-0.08*on/{frames}':x='iw/2-(iw/zoom/2)':"
-                  f"y='ih/2-(ih/zoom/2)'")
-        elif mode == 2:
-            zp = (f"z='1.12':x='(iw-iw/zoom)*on/{frames}':"
-                  f"y='ih/2-(ih/zoom/2)'")
+        n = len(poses[s])
+        seg_frames = []
+        for j in range(n):
+            # Equal share of the scene per pose; the input index of
+            # this pose in the flattened list.
+            idx = sum(len(poses[t]) for t in scenes[:k]) + j
+            frames = max(1, int(scene_dur[s] / n * FPS))
+            seg_frames.append(frames)
+            if n == 1:
+                # Single picture: the old camera move, cycling per
+                # scene, so consecutive scenes never move the same way.
+                mode = k % 4
+                if mode == 0:
+                    zp = (f"z='1+0.08*on/{frames}':"
+                          f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'")
+                elif mode == 1:
+                    zp = (f"z='1.08-0.08*on/{frames}':"
+                          f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'")
+                elif mode == 2:
+                    zp = (f"z='1.12':x='(iw-iw/zoom)*on/{frames}':"
+                          f"y='ih/2-(ih/zoom/2)'")
+                else:
+                    zp = (f"z='1.12':x='(iw-iw/zoom)*(1-on/{frames})':"
+                          f"y='ih/2-(ih/zoom/2)'")
+            else:
+                # Pose frame: almost still (a whisper of drift) - the
+                # real motion comes from the pose change itself.
+                if j % 2 == 0:
+                    zp = (f"z='1+0.04*on/{frames}':"
+                          f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'")
+                else:
+                    zp = (f"z='1.04-0.04*on/{frames}':"
+                          f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'")
+            # trim is essential: a looped input makes zoompan emit
+            # batches forever and the pose concat would never leave
+            # the first pose. Cut every segment to exactly its frames.
+            fc.append(
+                f"[{idx}:v]scale=1440:2560:force_original_aspect_ratio="
+                f"increase,crop=1440:2560,zoompan={zp}:d={frames}:"
+                f"s=1080x1920:fps={FPS},trim=end_frame={frames},"
+                f"setpts=PTS-STARTPTS,setsar=1[p{k}_{j}]")
+        if n == 1:
+            # settb: xfade refuses mismatched timebases - the pose
+            # concat below leaves 1/1000000 while zoompan gives 1/30.
+            fc.append(f"[p{k}_0]settb=AVTB[scn{k}]")
+            scene_label[s] = f"[scn{k}]"
         else:
-            zp = (f"z='1.12':x='(iw-iw/zoom)*(1-on/{frames})':"
-                  f"y='ih/2-(ih/zoom/2)'")
-        fc.append(
-            f"[{k}:v]scale=1440:2560:force_original_aspect_ratio="
-            f"increase,crop=1440:2560,zoompan={zp}:d={frames}:"
-            f"s=1080x1920:fps={FPS},setsar=1[v{k}]")
+            # Hard-cut the poses together into one scene segment.
+            fc.append("".join(f"[p{k}_{j}]" for j in range(n))
+                      + f"concat=n={n}:v=1:a=0,settb=AVTB[sc{k}]")
+            scene_label[s] = f"[sc{k}]"
     if len(scenes) == 1:
-        fc.append("[v0]null[vcat]")
+        fc.append(f"{scene_label[scenes[0]]}null[vcat]")
     else:
-        prev, offset = "[v0]", 0.0
+        prev, offset = scene_label[scenes[0]], 0.0
         for k in range(1, len(scenes)):
             offset += scene_dur[scenes[k - 1]] - FADE
             label = "[vcat]" if k == len(scenes) - 1 else f"[x{k}]"
-            fc.append(f"{prev}[v{k}]xfade=transition=fade:"
+            fc.append(f"{prev}{scene_label[scenes[k]]}"
+                      f"xfade=transition=fade:"
                       f"duration={FADE}:offset={offset:.3f}{label}")
             prev = label
     if ass_path:
         fc.append(f"[vcat]subtitles={ass_path}:fontsdir={fonts}[vout]")
     else:
         fc.append("[vcat]null[vout]")
-    n_img = len(scenes)
+    n_img = len(flat)  # audio inputs start after all pose pictures
     for i in range(1, len(lines) + 1):
         ms = int(starts[i] * 1000)
         fc.append(f"[{n_img + i - 1}:a]aresample=48000,"
