@@ -1251,4 +1251,205 @@ class AdminController extends Controller
             'video_url' => $videoUrl,
         ]);
     }
+
+    /** POST /api/admin/animation-jobs  (multipart)
+     *  AI Animation maker: the admin writes a short story as lines
+     *  (each line picks the saved male or female Khmer voice and a
+     *  scene number) and gives one picture per scene (upload or a
+     *  path on this Mac). tools/animation/animate.py speaks the lines
+     *  with the saved voice profiles, then assembles a vertical
+     *  1080x1920 video with a slow zoom per scene and burned-in Khmer
+     *  subtitles. When movie_id is given, the finished video is
+     *  attached to that movie. Poll animationJob() for progress. */
+    public function startAnimationJob(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'title' => ['nullable', 'string', 'max:120'],
+            'movie_id' => ['nullable', 'exists:movies,id'],
+            'lines' => ['required', 'string'],
+        ]);
+        $lines = json_decode($data['lines'], true);
+        if (!is_array($lines) || count($lines) < 1 || count($lines) > 12) {
+            return response()->json(['message' => 'Write between 1 and 12 story lines.'], 422);
+        }
+        $clean = [];
+        $scenesUsed = [];
+        foreach ($lines as $i => $line) {
+            $text = trim((string) ($line['text'] ?? ''));
+            $voice = ($line['voice'] ?? 'male') === 'female' ? 'female' : 'male';
+            $scene = (int) ($line['scene'] ?? 1);
+            if ($text === '' || mb_strlen($text) > 300 || $scene < 1 || $scene > 6) {
+                return response()->json(['message' => 'Line ' . ($i + 1) . ' needs text (up to 300 characters) and a scene from 1 to 6.'], 422);
+            }
+            $clean[] = ['voice' => $voice, 'text' => $text, 'scene' => $scene];
+            $scenesUsed[$scene] = true;
+        }
+
+        $script = null;
+        foreach ([
+            env('ANIMATION_TOOL_PATH'),
+            base_path('../../movie-app-nextjs-laravel/tools/animation/animate.py'),
+            base_path('tools/animation/animate.py'),
+        ] as $candidate) {
+            if ($candidate && is_file($candidate)) {
+                $script = $candidate;
+                break;
+            }
+        }
+        if (!$script) {
+            return response()->json(['message' => 'The animation tool (tools/animation/animate.py) was not found on this computer.'], 422);
+        }
+
+        $python = null;
+        $check = 'import importlib.util,sys; sys.exit(0 if all(importlib.util.find_spec(m) for m in ["voxcpm","soundfile","numpy"]) else 1)';
+        foreach (['/opt/homebrew/bin/python3', '/opt/homebrew/bin/python3.13', '/opt/homebrew/bin/python3.12', '/usr/local/bin/python3', '/usr/bin/python3', 'python3'] as $candidate) {
+            if ($candidate !== 'python3' && !is_executable($candidate)) {
+                continue;
+            }
+            $code = 1;
+            exec(escapeshellarg($candidate) . ' -c ' . escapeshellarg($check) . ' 2>/dev/null', $unused, $code);
+            if ($code === 0) {
+                $python = $candidate;
+                break;
+            }
+        }
+        if (!$python) {
+            return response()->json(['message' => 'The voice tools are not installed yet. Open Terminal and run: pip3 install voxcpm soundfile numpy - then press Start again.'], 422);
+        }
+        $hasFfmpeg = false;
+        foreach (['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg'] as $candidate) {
+            if (is_executable($candidate)) {
+                $hasFfmpeg = true;
+                break;
+            }
+        }
+        if (!$hasFfmpeg) {
+            exec('command -v ffmpeg 2>/dev/null', $ffmpegOut, $ffmpegCode);
+            $hasFfmpeg = $ffmpegCode === 0;
+        }
+        if (!$hasFfmpeg) {
+            return response()->json(['message' => 'ffmpeg is not installed yet. Open Terminal and run: brew install ffmpeg - then press Start again.'], 422);
+        }
+
+        $id = Str::random(12);
+        $dir = storage_path('app/animation-jobs/' . $id);
+        @mkdir($dir, 0777, true);
+
+        // One picture per scene used: uploaded file wins, else a path
+        // on this Mac (copied into the job so the job is complete).
+        foreach (array_keys($scenesUsed) as $scene) {
+            $dest = null;
+            if ($request->hasFile('scene' . $scene)) {
+                $file = $request->file('scene' . $scene);
+                $ext = strtolower($file->getClientOriginalExtension() ?: 'jpg');
+                if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp'])) {
+                    return response()->json(['message' => 'Scene ' . $scene . ' picture must be a JPG, PNG or WebP image.'], 422);
+                }
+                $file->move($dir, 'scene-' . $scene . '.' . $ext);
+                $dest = true;
+            } else {
+                $path = (string) $request->input('scene_path' . $scene, '');
+                if ($path !== '' && is_file($path)) {
+                    $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION) ?: 'jpg');
+                    if (@copy($path, $dir . '/scene-' . $scene . '.' . $ext)) {
+                        $dest = true;
+                    }
+                }
+            }
+            if (!$dest) {
+                return response()->json(['message' => 'Scene ' . $scene . ' has no picture yet - upload one or give its path on this Mac.'], 422);
+            }
+        }
+
+        file_put_contents($dir . '/lines.json', json_encode(['lines' => $clean], JSON_UNESCAPED_UNICODE));
+        file_put_contents($dir . '/job.json', json_encode([
+            'id' => $id,
+            'title' => $data['title'] ?? '',
+            'movie_id' => isset($data['movie_id']) ? (int) $data['movie_id'] : null,
+            'attached' => false,
+            'published' => false,
+            'video_url' => null,
+        ]));
+
+        $cmd = sprintf(
+            'cd %s && nohup %s %s --job %s --progress %s > %s 2>&1 < /dev/null &',
+            escapeshellarg($dir),
+            escapeshellarg($python),
+            escapeshellarg($script),
+            escapeshellarg($dir),
+            escapeshellarg($dir . '/progress.json'),
+            escapeshellarg($dir . '/log.txt')
+        );
+        $proc = proc_open($cmd, [
+            0 => ['file', '/dev/null', 'r'],
+            1 => ['file', $dir . '/log.txt', 'a'],
+            2 => ['file', $dir . '/log.txt', 'a'],
+        ], $pipes);
+        if (is_resource($proc)) {
+            proc_close($proc);
+        }
+
+        return response()->json(['id' => $id, 'status' => 'running', 'step' => 'starting']);
+    }
+
+    /** GET /api/admin/animation-jobs/{id}
+     *  On done, publishes the video to the public disk; when the job
+     *  named a movie, attaches it there too (same pattern as dubJob). */
+    public function animationJob(string $id): JsonResponse
+    {
+        if (!preg_match('/^[A-Za-z0-9]+$/', $id)) {
+            return response()->json(['message' => 'Bad job id.'], 404);
+        }
+        $dir = storage_path('app/animation-jobs/' . $id);
+        $jobFile = $dir . '/job.json';
+        if (!is_file($jobFile)) {
+            return response()->json(['message' => 'Job not found.'], 404);
+        }
+        $job = json_decode((string) file_get_contents($jobFile), true) ?: [];
+        $progress = is_file($dir . '/progress.json')
+            ? (json_decode((string) file_get_contents($dir . '/progress.json'), true) ?: [])
+            : [];
+        $step = $progress['step'] ?? 'starting';
+        $status = $step === 'done' ? 'done' : ($step === 'error' ? 'error' : 'running');
+
+        $log = '';
+        if (is_file($dir . '/log.txt')) {
+            $lines = file($dir . '/log.txt', FILE_IGNORE_NEW_LINES) ?: [];
+            $log = implode("\n", array_slice($lines, -20));
+        }
+
+        $videoUrl = $job['video_url'] ?? null;
+        if ($status === 'done' && empty($job['published'])) {
+            $file = $dir . '/animation.mp4';
+            if (is_file($file)) {
+                $relative = 'videos/animation-' . $id . '.mp4';
+                $dest = Storage::disk('public')->path($relative);
+                @mkdir(dirname($dest), 0777, true);
+                if (!@copy($file, $dest)) {
+                    Storage::disk('public')->put($relative, (string) file_get_contents($file));
+                }
+                $videoUrl = url('/storage/' . $relative);
+                $job['video_url'] = $videoUrl;
+                $job['published'] = true;
+                if (!empty($job['movie_id']) && empty($job['attached'])) {
+                    $movie = Movie::find($job['movie_id']);
+                    if ($movie) {
+                        $movie->video_url = $videoUrl;
+                        $movie->save();
+                        $job['attached'] = true;
+                    }
+                }
+                file_put_contents($jobFile, json_encode($job));
+            }
+        }
+
+        return response()->json([
+            'id' => $id,
+            'status' => $status,
+            'step' => $step,
+            'detail' => $progress['detail'] ?? '',
+            'log' => $log,
+            'video_url' => $videoUrl,
+        ]);
+    }
 }

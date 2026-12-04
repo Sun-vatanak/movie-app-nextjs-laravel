@@ -314,6 +314,36 @@ export async function fetchDownloadJob(id: string): Promise<DubJob> {
   return data;
 }
 
+export interface AnimationLine {
+  voice: "male" | "female";
+  text: string;
+  scene: number;
+}
+
+/** AI Animation: story lines + one picture per scene -> a vertical
+ *  video spoken with the saved Khmer voices. The form carries the
+ *  lines as JSON plus scene1..scene6 files or scene_path fields.
+ *  Poll fetchAnimationJob for progress and the finished video URL. */
+export async function startAnimationJob(form: FormData): Promise<DubJob> {
+  const res = await fetch(`${API_URL}/admin/animation-jobs`, {
+    method: "POST",
+    headers: { ...authHeaders(), Accept: "application/json" },
+    body: form,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "Could not start the animation.");
+  return data;
+}
+
+export async function fetchAnimationJob(id: string): Promise<DubJob> {
+  const res = await fetch(`${API_URL}/admin/animation-jobs/${id}`, {
+    headers: authHeaders(),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "Could not read the job status.");
+  return data;
+}
+
 export interface KhmerVideo {
   job_id: string;
   movie_id: number | null;

@@ -18,6 +18,9 @@ import {
   fetchCutJob,
   startDownloadJob,
   fetchDownloadJob,
+  startAnimationJob,
+  fetchAnimationJob,
+  type AnimationLine,
   startDubJob,
   deleteDubJob,
   startLocalDubJob,
@@ -123,6 +126,17 @@ export default function AdminDashboard() {
   const [dlError, setDlError] = useState("");
   const [dlJob, setDlJob] = useState<DubJob | null>(null);
   const [dlJobId, setDlJobId] = useState<string | null>(null);
+  const [animTitle, setAnimTitle] = useState("");
+  const [animMovieId, setAnimMovieId] = useState("");
+  const [animLines, setAnimLines] = useState<AnimationLine[]>([
+    { voice: "male", text: "", scene: 1 },
+    { voice: "female", text: "", scene: 1 },
+  ]);
+  const [animSceneFiles, setAnimSceneFiles] = useState<Record<number, File | null>>({});
+  const [animScenePaths, setAnimScenePaths] = useState<Record<number, string>>({});
+  const [animError, setAnimError] = useState("");
+  const [animJob, setAnimJob] = useState<DubJob | null>(null);
+  const [animJobId, setAnimJobId] = useState<string | null>(null);
   const [audFile, setAudFile] = useState<File | null>(null);
   const [audPath, setAudPath] = useState("");
   const [audLang, setAudLang] = useState("zh");
@@ -279,6 +293,62 @@ export default function AdminDashboard() {
       window.clearTimeout(timer);
     };
   }, [dlJobId]);
+
+  async function onStartAnimation() {
+    setAnimError("");
+    const lines = animLines.filter((l) => l.text.trim());
+    if (!lines.length) {
+      setAnimError("Write at least one story line first.");
+      return;
+    }
+    const usedScenes = Array.from(new Set(lines.map((l) => l.scene))).sort((a, b) => a - b);
+    for (const s of usedScenes) {
+      if (!animSceneFiles[s] && !(animScenePaths[s] || "").trim()) {
+        setAnimError(`Scene ${s} has no picture yet - upload one or give its path on this Mac.`);
+        return;
+      }
+    }
+    const form = new FormData();
+    form.set("title", animTitle);
+    if (animMovieId) form.set("movie_id", animMovieId);
+    form.set("lines", JSON.stringify(lines));
+    for (const s of usedScenes) {
+      const f = animSceneFiles[s];
+      if (f) form.set(`scene${s}`, f);
+      else form.set(`scene_path${s}`, (animScenePaths[s] || "").trim());
+    }
+    try {
+      const job = await startAnimationJob(form);
+      setAnimJob(job);
+      setAnimJobId(job.id);
+    } catch (e) {
+      setAnimError(e instanceof Error ? e.message : "Could not start the animation.");
+    }
+  }
+
+  // Poll the running animation until it finishes.
+  useEffect(() => {
+    if (!animJobId) return;
+    let stop = false;
+    let timer = 0;
+    const tick = async () => {
+      try {
+        const j = await fetchAnimationJob(animJobId);
+        if (stop) return;
+        setAnimJob(j);
+        if (j.status === "running") {
+          timer = window.setTimeout(tick, 3000);
+        }
+      } catch {
+        if (!stop) timer = window.setTimeout(tick, 3000);
+      }
+    };
+    tick();
+    return () => {
+      stop = true;
+      window.clearTimeout(timer);
+    };
+  }, [animJobId]);
 
   async function refreshAudios() {
     try {
@@ -1032,6 +1102,65 @@ export default function AdminDashboard() {
                   <p className="meta">Saved: <strong>{dlJob.file_name}</strong>{dlJob.file_size ? ` (${(dlJob.file_size / (1024 * 1024)).toFixed(1)} MB)` : ""}<br />{dlJob.file_path}</p>
                 )}
                 {dlJob.log && <pre className="job-log">{dlJob.log}</pre>}
+              </div>
+            )}
+          </div>
+
+          <div className="tool-card">
+            <h3>AI Animation 🎬</h3>
+            <p className="meta">Make a short vertical animation video (1080x1920, for Facebook / TikTok): write your story as lines, pick who speaks each line - your saved male or female Khmer voice - and give one picture per scene. The tool speaks the lines, puts the scenes together with a slow zoom, and burns in Khmer subtitles. Tip: ask Muse in chat to design your characters and scene pictures, like Dara and Yeay.</p>
+            <div className="tool-row">
+              <input type="text" placeholder="Video title (optional)" value={animTitle} onChange={(e) => setAnimTitle(e.target.value)} aria-label="Animation title" />
+              <select value={animMovieId} onChange={(e) => setAnimMovieId(e.target.value)} aria-label="Attach the finished video to a movie">
+                <option value="">Attach to a movie: No</option>
+                {movies.map((m) => (
+                  <option key={m.id} value={m.id}>Attach to: {m.title}</option>
+                ))}
+              </select>
+            </div>
+            {animLines.map((line, i) => (
+              <div className="tool-row" key={i}>
+                <select value={line.voice} onChange={(e) => setAnimLines(animLines.map((l, j) => (j === i ? { ...l, voice: e.target.value as AnimationLine["voice"] } : l)))} aria-label={`Voice for line ${i + 1}`}>
+                  <option value="male">Male voice</option>
+                  <option value="female">Female voice</option>
+                </select>
+                <input type="text" placeholder={`Line ${i + 1} - the Khmer words to speak`} value={line.text} onChange={(e) => setAnimLines(animLines.map((l, j) => (j === i ? { ...l, text: e.target.value } : l)))} aria-label={`Text of line ${i + 1}`} />
+                <select value={line.scene} onChange={(e) => setAnimLines(animLines.map((l, j) => (j === i ? { ...l, scene: Number(e.target.value) } : l)))} aria-label={`Scene for line ${i + 1}`}>
+                  {[1, 2, 3, 4, 5, 6].map((s) => (
+                    <option key={s} value={s}>Scene {s}</option>
+                  ))}
+                </select>
+                {animLines.length > 1 && (
+                  <button className="list-btn" onClick={() => setAnimLines(animLines.filter((_, j) => j !== i))} aria-label={`Remove line ${i + 1}`}>✕</button>
+                )}
+              </div>
+            ))}
+            {animLines.length < 12 && (
+              <div className="tool-row">
+                <button className="list-btn" onClick={() => setAnimLines([...animLines, { voice: "male", text: "", scene: animLines[animLines.length - 1]?.scene ?? 1 }])}>+ Add a line</button>
+              </div>
+            )}
+            {Array.from(new Set(animLines.filter((l) => l.text.trim()).map((l) => l.scene))).sort((a, b) => a - b).map((s) => (
+              <div className="tool-row" key={s}>
+                <span className="meta">Scene {s} picture:</span>
+                <input type="file" accept="image/*" onChange={(e) => setAnimSceneFiles({ ...animSceneFiles, [s]: e.target.files?.[0] ?? null })} aria-label={`Picture for scene ${s}`} />
+                <input type="text" placeholder="...or its path on this Mac" value={animScenePaths[s] || ""} onChange={(e) => setAnimScenePaths({ ...animScenePaths, [s]: e.target.value })} aria-label={`Picture path for scene ${s}`} />
+              </div>
+            ))}
+            <div className="tool-row">
+              <button className="primary-btn" disabled={animJob?.status === "running"} onClick={onStartAnimation}>{animJob?.status === "running" ? (<><span className="spinner" /> Making your animation…</>) : "Make the animation"}</button>
+            </div>
+            {animError && <p className="form-error">{animError}</p>}
+            {animJob && (
+              <div className="job-status">
+                <p className="job-step">{animJob.status === "done" ? "Done ✓" : animJob.status === "error" ? `Stopped with an error${animJob.detail ? ` - ${animJob.detail}` : ""}` : animJob.step === "speaking" ? `Speaking the lines…${animJob.detail ? ` (${animJob.detail})` : ""}` : animJob.step === "building" ? "Putting the video together…" : "Starting…"}</p>
+                {animJob.status === "done" && animJob.video_url && (
+                  <>
+                    <video className="job-video" src={animJob.video_url} controls preload="metadata" />
+                    <p className="meta"><a href={animJob.video_url} download>Download the video</a> - then post it to Facebook or TikTok.</p>
+                  </>
+                )}
+                {animJob.log && <pre className="job-log">{animJob.log}</pre>}
               </div>
             )}
           </div>
