@@ -49,7 +49,7 @@ instead of guessing, and say honestly what is tested and what is not.
 
 ## Admin AI Tools (Admin → AI Tools)
 
-Four cards plus a subtitle translator, backed by Python tools in `tools/`:
+Five cards plus a subtitle translator, backed by Python tools in `tools/`:
 
 1. **Khmer Dub** (`tools/khmer-dub/dub.py`) — one process: get a video
    (link, upload, or Mac file path) → subtitles (download, provided
@@ -79,6 +79,15 @@ Four cards plus a subtitle translator, backed by Python tools in `tools/`:
    the top 1/3/5 clips.
 4. **Video Downloader** (`tools/video-download/download.py`) — saves a
    linked video into a chosen folder on the Mac (yt-dlp).
+5. **AI Animation** (`tools/animation/animate.py`) — the admin writes a
+   story as lines (each line picks the saved male/female Khmer voice
+   and a scene number) and gives one picture per scene; the tool speaks
+   the lines with the voice profiles and assembles a vertical
+   1080x1920 video (slow zoom per scene, burned-in Khmer subtitles via
+   libass + Noto Sans Khmer), optionally attached to a movie. First
+   episode (Dara & Yeay, "The Heavy Basket") was produced with Muse
+   as director in chat; the project lives at `~/workspace/khmer-avatar-videos`
+   on Muse's machine (character bible + scripts + scene images).
 
 Uploads are capped at 6 GB end-to-end (Herd nginx + PHP + app
 validation). If the 2 MB limit ever returns after a Herd update, the
