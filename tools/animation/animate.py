@@ -9,8 +9,11 @@ Reads a job folder:
                     is missing it is spoken here with VoxCPM2, cloned
                     from the saved profiles in ~/.khmer-dub-voices/
 Writes:
-  animation.mp4     1080x1920, slow zoom per scene, voices timed to
-                    their lines, Khmer subtitles burned in (libass)
+  animation.mp4     1080x1920; each scene gets a camera move (zoom
+                    in, zoom out, pan right, pan left - cycling) and
+                    scenes are joined with 0.5s crossfades; voices
+                    timed to their lines, Khmer subtitles burned in
+                    (libass)
   <out>_khmer.srt   not produced; subtitles live in the .ass step only
 
 Speaking uses the same recipe as the dub tool: cfg 2.0, 20 inference
@@ -137,6 +140,10 @@ def build(job, lines, ffmpeg):
         data, sr = sf.read(os.path.join(job, f"line-{i}.wav"))
         dur[i] = len(data) / sr
 
+    # Timeline: scenes overlap by FADE seconds (crossfade), so each
+    # scene after the first starts FADE earlier in the output than
+    # its own segment length suggests. Line starts are output times.
+    FADE = 0.5
     starts, scene_dur, t = {}, {}, 0.0
     for s in scenes:
         cur = t + HEAD
@@ -146,7 +153,7 @@ def build(job, lines, ffmpeg):
                 cur += dur[i] + GAP
         end = cur - GAP + TAIL + (0.3 if s == scenes[-1] else 0.0)
         scene_dur[s] = end - t
-        t = end
+        t = end - (FADE if s != scenes[-1] else 0.0)
     total = t
 
     tool_dir = os.path.dirname(os.path.abspath(__file__))
@@ -183,13 +190,35 @@ def build(job, lines, ffmpeg):
     fc = []
     for k, s in enumerate(scenes):
         frames = max(1, int(scene_dur[s] * FPS))
+        # Camera move cycles per scene: zoom in, zoom out, pan right,
+        # pan left - so consecutive scenes never move the same way.
+        mode = k % 4
+        if mode == 0:
+            zp = (f"z='1+0.08*on/{frames}':x='iw/2-(iw/zoom/2)':"
+                  f"y='ih/2-(ih/zoom/2)'")
+        elif mode == 1:
+            zp = (f"z='1.08-0.08*on/{frames}':x='iw/2-(iw/zoom/2)':"
+                  f"y='ih/2-(ih/zoom/2)'")
+        elif mode == 2:
+            zp = (f"z='1.12':x='(iw-iw/zoom)*on/{frames}':"
+                  f"y='ih/2-(ih/zoom/2)'")
+        else:
+            zp = (f"z='1.12':x='(iw-iw/zoom)*(1-on/{frames})':"
+                  f"y='ih/2-(ih/zoom/2)'")
         fc.append(
             f"[{k}:v]scale=1440:2560:force_original_aspect_ratio="
-            f"increase,crop=1440:2560,zoompan=z='1+0.07*on/{frames}':"
-            f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:"
+            f"increase,crop=1440:2560,zoompan={zp}:d={frames}:"
             f"s=1080x1920:fps={FPS},setsar=1[v{k}]")
-    fc.append("".join(f"[v{k}]" for k in range(len(scenes)))
-              + f"concat=n={len(scenes)}:v=1:a=0[vcat]")
+    if len(scenes) == 1:
+        fc.append("[v0]null[vcat]")
+    else:
+        prev, offset = "[v0]", 0.0
+        for k in range(1, len(scenes)):
+            offset += scene_dur[scenes[k - 1]] - FADE
+            label = "[vcat]" if k == len(scenes) - 1 else f"[x{k}]"
+            fc.append(f"{prev}[v{k}]xfade=transition=fade:"
+                      f"duration={FADE}:offset={offset:.3f}{label}")
+            prev = label
     if ass_path:
         fc.append(f"[vcat]subtitles={ass_path}:fontsdir={fonts}[vout]")
     else:
