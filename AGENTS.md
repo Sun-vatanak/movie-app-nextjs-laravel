@@ -114,7 +114,13 @@ Goal: AI animation / avatar videos for a Khmer audience, following the
 "Claude + Higgsfield" tutorial pattern but with **Muse as the director**
 (the owner has no Claude): script and character design, shot prompts,
 generation, Khmer voiceover with the saved male/female voices above,
-editing and final cut.
+editing and final cut. The channel's master prompt and style lock live
+in `docs/master-prompt.md` (adapted 2026-12-04 from the Higgsfield
+documentary workflow, youtu.be/dEqRy-QURUI): plan before script,
+character descriptions pasted word-for-word, every scene drawn in
+2–3 action poses (pose animation replaces the paid Seedance video
+step), thumbnail per episode, and original stories + the owner's own
+voices as monetization protection.
 
 - **OpenMontage** (agentic video production system, AGPL-3.0) is cloned
   at `~/workspace/OpenMontage` on Muse's machine, installed and
