@@ -344,6 +344,29 @@ export async function fetchAnimationJob(id: string): Promise<DubJob> {
   return data;
 }
 
+/** Video Joiner: put several clips together into ONE full video.
+ *  The form carries videos[] uploads and/or a paths field (one Mac
+ *  path per line). Poll fetchJoinJob for the finished video URL. */
+export async function startJoinJob(form: FormData): Promise<DubJob> {
+  const res = await fetch(`${API_URL}/admin/join-jobs`, {
+    method: "POST",
+    headers: { ...authHeaders(), Accept: "application/json" },
+    body: form,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "Could not start the join.");
+  return data;
+}
+
+export async function fetchJoinJob(id: string): Promise<DubJob> {
+  const res = await fetch(`${API_URL}/admin/join-jobs/${id}`, {
+    headers: authHeaders(),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "Could not read the job status.");
+  return data;
+}
+
 export interface KhmerVideo {
   job_id: string;
   movie_id: number | null;

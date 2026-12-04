@@ -21,6 +21,8 @@ import {
   startAnimationJob,
   fetchAnimationJob,
   type AnimationLine,
+  startJoinJob,
+  fetchJoinJob,
   startDubJob,
   deleteDubJob,
   startLocalDubJob,
@@ -137,6 +139,11 @@ export default function AdminDashboard() {
   const [animError, setAnimError] = useState("");
   const [animJob, setAnimJob] = useState<DubJob | null>(null);
   const [animJobId, setAnimJobId] = useState<string | null>(null);
+  const [joinFiles, setJoinFiles] = useState<File[]>([]);
+  const [joinPaths, setJoinPaths] = useState("");
+  const [joinError, setJoinError] = useState("");
+  const [joinJob, setJoinJob] = useState<DubJob | null>(null);
+  const [joinJobId, setJoinJobId] = useState<string | null>(null);
   const [audFile, setAudFile] = useState<File | null>(null);
   const [audPath, setAudPath] = useState("");
   const [audLang, setAudLang] = useState("zh");
@@ -349,6 +356,49 @@ export default function AdminDashboard() {
       window.clearTimeout(timer);
     };
   }, [animJobId]);
+
+  async function onStartJoin() {
+    setJoinError("");
+    const pathCount = joinPaths.split("\n").map((p) => p.trim()).filter(Boolean).length;
+    if (joinFiles.length + pathCount < 2) {
+      setJoinError("Pick at least two videos to join into one.");
+      return;
+    }
+    const form = new FormData();
+    for (const f of joinFiles) form.append("videos[]", f);
+    if (joinPaths.trim()) form.set("paths", joinPaths);
+    try {
+      const job = await startJoinJob(form);
+      setJoinJob(job);
+      setJoinJobId(job.id);
+    } catch (e) {
+      setJoinError(e instanceof Error ? e.message : "Could not start the join.");
+    }
+  }
+
+  // Poll the running join until it finishes.
+  useEffect(() => {
+    if (!joinJobId) return;
+    let stop = false;
+    let timer = 0;
+    const tick = async () => {
+      try {
+        const j = await fetchJoinJob(joinJobId);
+        if (stop) return;
+        setJoinJob(j);
+        if (j.status === "running") {
+          timer = window.setTimeout(tick, 3000);
+        }
+      } catch {
+        if (!stop) timer = window.setTimeout(tick, 3000);
+      }
+    };
+    tick();
+    return () => {
+      stop = true;
+      window.clearTimeout(timer);
+    };
+  }, [joinJobId]);
 
   async function refreshAudios() {
     try {
@@ -1161,6 +1211,33 @@ export default function AdminDashboard() {
                   </>
                 )}
                 {animJob.log && <pre className="job-log">{animJob.log}</pre>}
+              </div>
+            )}
+          </div>
+
+          <div className="tool-card">
+            <h3>Video Joiner 🧩</h3>
+            <p className="meta">Put several clips together into ONE full video - for example, join your animation episodes or parts into a single video you can watch and post in full. Clips are resized to match the first one, and a clip without sound gets a silent track. Order = the order you pick them.</p>
+            <div className="tool-row">
+              <input type="file" accept="video/*" multiple onChange={(e) => setJoinFiles(Array.from(e.target.files ?? []))} aria-label="Videos to join" />
+            </div>
+            <div className="tool-row">
+              <textarea placeholder={"...or paths on this Mac, one per line:\n/Users/shinhan/Downloads/part1.mp4\n/Users/shinhan/Downloads/part2.mp4"} value={joinPaths} onChange={(e) => setJoinPaths(e.target.value)} aria-label="Video paths on this Mac" rows={3} style={{ flex: 1 }} />
+            </div>
+            <div className="tool-row">
+              <button className="primary-btn" disabled={joinJob?.status === "running"} onClick={onStartJoin}>{joinJob?.status === "running" ? (<><span className="spinner" /> Joining…</>) : "Join into one full video"}</button>
+            </div>
+            {joinError && <p className="form-error">{joinError}</p>}
+            {joinJob && (
+              <div className="job-status">
+                <p className="job-step">{joinJob.status === "done" ? "Done ✓" : joinJob.status === "error" ? `Stopped with an error${joinJob.detail ? ` - ${joinJob.detail}` : ""}` : "Joining your videos…"}</p>
+                {joinJob.status === "done" && joinJob.video_url && (
+                  <>
+                    <video className="job-video" src={joinJob.video_url} controls preload="metadata" />
+                    <p className="meta"><a href={joinJob.video_url} download>Download the full video</a></p>
+                  </>
+                )}
+                {joinJob.log && <pre className="job-log">{joinJob.log}</pre>}
               </div>
             )}
           </div>

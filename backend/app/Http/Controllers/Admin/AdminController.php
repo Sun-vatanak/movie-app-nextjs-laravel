@@ -1452,4 +1452,155 @@ class AdminController extends Controller
             'video_url' => $videoUrl,
         ]);
     }
+
+    /** POST /api/admin/join-jobs  (multipart)
+     *  Video Joiner: put several clips together into ONE full video.
+     *  Clips arrive as uploads (videos[]) and/or as paths on this Mac
+     *  (paths, one per line), in order. tools/video-join/join.py
+     *  normalizes them onto the first clip's size and concatenates
+     *  them (clips without sound get a silent track). Poll joinJob()
+     *  for progress; the finished full video is published to the
+     *  public disk for preview and download. */
+    public function startJoinJob(Request $request): JsonResponse
+    {
+        $request->validate([
+            'videos' => ['nullable', 'array', 'max:10'],
+            'videos.*' => ['file', 'max:6291456'],
+            'paths' => ['nullable', 'string'],
+        ]);
+
+        $script = null;
+        foreach ([
+            env('JOIN_TOOL_PATH'),
+            base_path('../../movie-app-nextjs-laravel/tools/video-join/join.py'),
+            base_path('tools/video-join/join.py'),
+        ] as $candidate) {
+            if ($candidate && is_file($candidate)) {
+                $script = $candidate;
+                break;
+            }
+        }
+        if (!$script) {
+            return response()->json(['message' => 'The join tool (tools/video-join/join.py) was not found on this computer.'], 422);
+        }
+        $hasFfmpeg = false;
+        foreach (['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg'] as $candidate) {
+            if (is_executable($candidate)) {
+                $hasFfmpeg = true;
+                break;
+            }
+        }
+        if (!$hasFfmpeg) {
+            exec('command -v ffmpeg 2>/dev/null', $ffmpegOut, $ffmpegCode);
+            $hasFfmpeg = $ffmpegCode === 0;
+        }
+        if (!$hasFfmpeg) {
+            return response()->json(['message' => 'ffmpeg is not installed yet. Open Terminal and run: brew install ffmpeg - then press Start again.'], 422);
+        }
+
+        $id = Str::random(12);
+        $dir = storage_path('app/join-jobs/' . $id);
+        @mkdir($dir, 0777, true);
+
+        $files = [];
+        $n = 0;
+        foreach ($request->file('videos') ?: [] as $file) {
+            $n++;
+            $ext = strtolower($file->getClientOriginalExtension() ?: 'mp4');
+            $file->move($dir, 'input-' . $n . '.' . $ext);
+            $files[] = $dir . '/input-' . $n . '.' . $ext;
+        }
+        foreach (preg_split('/\r\n|\r|\n/', (string) $request->input('paths', '')) as $path) {
+            $path = trim($path);
+            if ($path === '') {
+                continue;
+            }
+            if (!is_file($path)) {
+                return response()->json(['message' => 'Video not found on this Mac: ' . $path], 422);
+            }
+            $files[] = $path;
+        }
+        if (count($files) < 2) {
+            return response()->json(['message' => 'Pick at least two videos to join into one.'], 422);
+        }
+
+        file_put_contents($dir . '/inputs.json', json_encode(['files' => $files]));
+        file_put_contents($dir . '/job.json', json_encode([
+            'id' => $id,
+            'published' => false,
+            'video_url' => null,
+        ]));
+
+        $python = is_executable('/usr/bin/python3') ? '/usr/bin/python3' : 'python3';
+        $cmd = sprintf(
+            'cd %s && nohup %s %s --job %s --progress %s > %s 2>&1 < /dev/null &',
+            escapeshellarg($dir),
+            escapeshellarg($python),
+            escapeshellarg($script),
+            escapeshellarg($dir),
+            escapeshellarg($dir . '/progress.json'),
+            escapeshellarg($dir . '/log.txt')
+        );
+        $proc = proc_open($cmd, [
+            0 => ['file', '/dev/null', 'r'],
+            1 => ['file', $dir . '/log.txt', 'a'],
+            2 => ['file', $dir . '/log.txt', 'a'],
+        ], $pipes);
+        if (is_resource($proc)) {
+            proc_close($proc);
+        }
+
+        return response()->json(['id' => $id, 'status' => 'running', 'step' => 'starting']);
+    }
+
+    /** GET /api/admin/join-jobs/{id} - publishes the joined video on done. */
+    public function joinJob(string $id): JsonResponse
+    {
+        if (!preg_match('/^[A-Za-z0-9]+$/', $id)) {
+            return response()->json(['message' => 'Bad job id.'], 404);
+        }
+        $dir = storage_path('app/join-jobs/' . $id);
+        $jobFile = $dir . '/job.json';
+        if (!is_file($jobFile)) {
+            return response()->json(['message' => 'Job not found.'], 404);
+        }
+        $job = json_decode((string) file_get_contents($jobFile), true) ?: [];
+        $progress = is_file($dir . '/progress.json')
+            ? (json_decode((string) file_get_contents($dir . '/progress.json'), true) ?: [])
+            : [];
+        $step = $progress['step'] ?? 'starting';
+        $status = $step === 'done' ? 'done' : ($step === 'error' ? 'error' : 'running');
+
+        $log = '';
+        if (is_file($dir . '/log.txt')) {
+            $lines = file($dir . '/log.txt', FILE_IGNORE_NEW_LINES) ?: [];
+            $log = implode("\n", array_slice($lines, -20));
+        }
+
+        $videoUrl = $job['video_url'] ?? null;
+        if ($status === 'done' && empty($job['published'])) {
+            $file = $dir . '/joined.mp4';
+            if (is_file($file)) {
+                $relative = 'videos/joined-' . $id . '.mp4';
+                $dest = Storage::disk('public')->path($relative);
+                @mkdir(dirname($dest), 0777, true);
+                if (!@copy($file, $dest)) {
+                    Storage::disk('public')->put($relative, (string) file_get_contents($file));
+                }
+                $videoUrl = url('/storage/' . $relative);
+                $job['video_url'] = $videoUrl;
+                $job['published'] = true;
+                file_put_contents($jobFile, json_encode($job));
+            }
+        }
+
+        return response()->json([
+            'id' => $id,
+            'status' => $status,
+            'step' => $step,
+            'detail' => $progress['detail'] ?? '',
+            'log' => $log,
+            'video_url' => $videoUrl,
+        ]);
+    }
 }
