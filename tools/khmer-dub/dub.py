@@ -340,12 +340,22 @@ def download_video(url, work, quality=1080):
         "--merge-output-format", "mp4",
         "-o", os.path.join(work, "video.%(ext)s"),
     ]
+    # yt-dlp needs ffmpeg to merge the separate picture and sound
+    # files YouTube serves, but it only looks on PATH - and the admin
+    # panel starts this script with a bare PATH that has no ffmpeg in
+    # it. Without this flag the merge silently never happens and the
+    # download comes back as two files (one sound-only). Point yt-dlp
+    # at the ffmpeg this script already found.
+    if FFMPEG:
+        base += ["--ffmpeg-location", os.path.dirname(FFMPEG)]
     for label, extra in _routes():
         if _try(base + extra + [url]) == 0:
-            videos = [f for f in glob.glob(os.path.join(work, "video.*"))
-                      if not f.endswith((".srt", ".vtt"))]
-            if videos:
-                return videos[0]
+            picked = _pick_downloaded_video(work)
+            if picked:
+                return picked
+            print("The download came back without a usable video file "
+                  "(sound only, or picture and sound in separate files "
+                  "that could not be joined) - trying the next route...")
         for f in glob.glob(os.path.join(work, "video.*")):
             if f.endswith((".srt", ".vtt")):
                 continue
@@ -354,9 +364,9 @@ def download_video(url, work, quality=1080):
             except OSError:
                 pass
         print(f"The {label} route did not work - trying the next one...")
-    sys.exit("The download failed - the site blocked every route. "
-             "Wait a few minutes and try again, "
-             "or use a direct video file link.")
+    sys.exit("The download failed - the site blocked every route, or every "
+             "download came back without a picture. Wait a few minutes and "
+             "try again, or use a direct video file link.")
 
 
 def download_subtitles(url, work, sub_langs):
@@ -371,6 +381,10 @@ def download_subtitles(url, work, sub_langs):
         "--convert-subs", "srt",
         "-o", os.path.join(work, "video.%(ext)s"),
     ]
+    # Same as the download: --convert-subs needs ffmpeg, and yt-dlp
+    # only finds it on PATH (see download_video).
+    if FFMPEG:
+        base += ["--ffmpeg-location", os.path.dirname(FFMPEG)]
     # Subtitles: use only the routes that can work on this Mac (the
     # browser-cookie routes always fail here and just add requests).
     # Fewer, slower attempts - hammering the caption endpoint is what
@@ -911,6 +925,13 @@ def run_pipeline():
         # effects remain, chatter is covered), with the Khmer voice
         # on top at full volume. If the video has no sound, or the
         # background build fails, the Khmer voice plays alone.
+        # Plain-language guard: a sound-only file has no picture to
+        # map, so ffmpeg would die here with a cryptic "Invalid
+        # argument" (exit 234). Say so plainly instead.
+        if not has_video(trailer):
+            sys.exit("The video file has sound but no picture, so there "
+                     "is nothing to attach the Khmer voice to. Try a "
+                     "different video link.")
         bg = None
         if has_audio(trailer):
             progress("mixing", "keeping the music, removing the original voices")
@@ -1033,6 +1054,52 @@ def has_audio(path):
         return bool(out.stdout.strip())
     except Exception:
         return True
+
+
+def has_video(path):
+    """True if the media file has a video stream (ffprobe, ffmpeg fallback)."""
+    if FFPROBE:
+        try:
+            out = subprocess.run(
+                [FFPROBE, "-v", "error", "-select_streams", "v",
+                 "-show_entries", "stream=index", "-of", "csv=p=0", path],
+                capture_output=True, text=True, timeout=60,
+            )
+            return bool(out.stdout.strip())
+        except Exception:
+            pass
+    if not FFMPEG:
+        return True
+    try:
+        out = subprocess.run([FFMPEG, "-i", path],
+                             capture_output=True, text=True, timeout=60)
+        return bool(re.search(r"Stream #\d+:\d+.*: Video:", out.stderr))
+    except Exception:
+        return True
+
+
+def _pick_downloaded_video(work):
+    """Choose the downloaded video file: one with both picture and
+    sound. yt-dlp sometimes leaves the two in separate files when it
+    cannot find ffmpeg to merge them, so join a video-only +
+    audio-only pair with our own ffmpeg before giving up. Returns
+    the path, or None when nothing usable was downloaded."""
+    cands = sorted(f for f in glob.glob(os.path.join(work, "video.*"))
+                   if not f.endswith((".srt", ".vtt")))
+    for f in cands:
+        if has_video(f) and has_audio(f):
+            return f
+    v_only = next((f for f in cands if has_video(f)), None)
+    a_only = next((f for f in cands if not has_video(f) and has_audio(f)), None)
+    if v_only and a_only and FFMPEG:
+        merged = os.path.join(work, "video.mp4")
+        r = subprocess.run([FFMPEG, "-y", "-i", v_only, "-i", a_only,
+                            "-c", "copy", merged],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if r.returncode == 0 and has_video(merged) and has_audio(merged):
+            print("Joined the separate picture and sound files.")
+            return merged
+    return None
 
 
 def probe_duration(path):

@@ -69,6 +69,13 @@ Six cards plus a subtitle translator, backed by Python tools in `tools/`:
      padded ducking under each line; falls back to voice-only.
    - Long videos resume from `~/.khmer-dub-resume/` — pressing Start
      again with the same video continues instead of restarting.
+   - Download safety: yt-dlp is told where ffmpeg lives
+     (`--ffmpeg-location`, because PHP starts this script with a bare
+     PATH) so it can merge YouTube's separate picture/sound files; if
+     they still come back separate, dub.py joins them itself, and it
+     checks the file has a picture right after download instead of
+     failing at the final mix (2026-12-07: job vvE486kne9gn died at
+     the mix with ffmpeg exit 234 because the "video" was sound-only).
    - A finished job shows a **Clear this video** button: removes the
      video from its movie and deletes all the job's files.
 2. **Khmer Audio Translator** — audio file → speech-to-text → Khmer
